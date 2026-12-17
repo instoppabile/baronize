@@ -25,9 +25,11 @@
 .vision.v6{--light:#ff94dd}
 .vision.v7{--light:#87eaff}
 .vision.v8{--light:#c5ff57}
-.vision.v9{--light:#c0aaff}
-.vision.v10{--light:#ffce85}
-.vision.v11{--light:#92cfff}
+.vision.v9{--light:#80edff}
+.vision.v9 .vision-list{width:168px}
+.vision.v10{--light:#c0aaff}
+.vision.v11{--light:#ffce85}
+.vision.v12{--light:#92cfff}
 .vision-dock button{padding:0;width:40px}
 .vision-list{display:flex;align-items:center;justify-content:space-between;position:relative;width:148px;height:38px;border-radius:28px;padding:0 12px;font:600 13px system-ui}
 .vision-list span:first-child{font:11px monospace;opacity:.7}

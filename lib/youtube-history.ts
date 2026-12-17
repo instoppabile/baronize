@@ -3,6 +3,8 @@ export type EmbedEntry = { link: string; addedAt: string };
 export const PAGE_SIZE = 20;
 export class EmbedHistory {
   private entries: EmbedEntry[] = [];
+  constructor(entries: EmbedEntry[] = []) { this.entries = entries.slice(0, 100).map(entry => ({ link: entry.link, addedAt: entry.addedAt })); }
+  snapshot(): EmbedEntry[] { return this.entries.map(entry => ({ ...entry })); }
   add(raw: string, now = new Date()): EmbedEntry {
     const source = youtubeSource(raw);
     if (!source) throw Error('Link YouTube non valido');

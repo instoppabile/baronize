@@ -16,7 +16,7 @@ export default function Experience({csrf = '', initialTab = 'youtube'}:Experienc
   const [youtubePlaying,setYoutubePlaying]=useState(false);
   const [visualOpen,setVisualOpen]=useState(false);
   const [firefox,setFirefox]=useState(false);
-  const [ambientChosen,setAmbientChosen]=useState(false);
+
   useEffect(()=>{setFirefox(isFirefox(navigator.userAgent));},[]);
   const [recentVersion,setRecentVersion]=useState(0);
   const [link,setLink]=useState(''),[yt,setYt]=useState<YouTubeSource|null>(null),[error,setError]=useState(''),[capturing,setCapturing]=useState(false),[busy,setBusy]=useState(false);
@@ -28,7 +28,7 @@ export default function Experience({csrf = '', initialTab = 'youtube'}:Experienc
   function loadYoutube(e:FormEvent){e.preventDefault();selectYoutube(link.trim() || DEFAULT_YOUTUBE_LINK,!!link.trim());}
   async function connectAudio(){
     if(busy)return;
-    if(isFirefox(navigator.userAgent)){setFirefox(true);setAmbientChosen(false);setVisualOpen(true);return;}
+    if(isFirefox(navigator.userAgent)){setFirefox(true);setVisualOpen(true);setError('Firefox non condivide l’audio della scheda. Il visualizer continua in modalità Ambient.');return;}
     if(!window.isSecureContext){setError('La condivisione audio richiede HTTPS oppure localhost.');return;}
     if(!navigator.mediaDevices?.getDisplayMedia){setError('Questo browser non offre la condivisione audio della scheda. Apri il sito con Chrome o Edge su desktop.');return;}
     setBusy(true);setError('');
@@ -44,7 +44,6 @@ export default function Experience({csrf = '', initialTab = 'youtube'}:Experienc
     {tab==='iptv'?<><section className="intro"><div><p className="eyebrow">02 / PRIVATE RESTREAM</p><h1>Sintonizzati.<br/><em>Il tuo nodo privato.</em></h1></div><p className="description">Scegli dalla playlist privata. Guarda più canali in contemporanea, distribuiti dal tuo server.</p></section><IptvPlayer csrf={csrf}/></>:<>
     <section className="visualizer-box" aria-label="Visualizer"><div className="visualizer-bar"><button className="visualizer-toggle" type="button" aria-expanded={visualOpen} aria-controls="visualizer-content" onClick={()=>setVisualOpen(open=>!open)}><span aria-hidden="true">{visualOpen?"−":"+"}</span> Visualizer</button><button className="visualizer-connect" type="button" disabled={busy} onClick={()=>capturing?stopCapture():void connectAudio()}>{busy?'Collegamento…':capturing?'Disconnetti audio':firefox?'Info audio Firefox':'Collega audio'}</button></div><div id="visualizer-content" className="visualizer-body" hidden={!visualOpen}>
     <Visualizer open={visualOpen} capture={capture} status={audioStatus} playing={youtubePlaying}>
-      {!capturing && !ambientChosen && <div className="vision-audio-prompt"><div role="status"><strong>{firefox?'Firefox: audio della scheda non disponibile':"Collega l'audio per accendere il visual"}</strong><p>{firefox?"Firefox permette di condividere lo schermo, ma non il suo audio. Per un visual che reagisce alla musica, apri questa pagina in Chrome o Edge su desktop e condividi questa scheda con l'audio attivo.":"Premi Collega audio, scegli questa scheda e attiva la condivisione dell'audio."}</p>{firefox?<button className="vision-connect-action" type="button" onClick={()=>setAmbientChosen(true)}>Continua in ambient</button>:<button className="vision-connect-action" type="button" disabled={busy} onClick={()=>void connectAudio()}>{busy?'Collegamento.':'Collega audio'}</button>}</div></div>}
     </Visualizer>
     </div></section>
     <YouTubeInput link={link} defaultLink={DEFAULT_YOUTUBE_LINK} busy={busy} selectedVideoId={yt?.videoId} onChange={setLink} onSubmit={loadYoutube} onSelect={selectYoutube}/>

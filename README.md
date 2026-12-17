@@ -116,3 +116,18 @@ npm run build
 **Non ancora verificati:** installazione npm, controllo TypeScript completo, build Next.js, container e riproduzione nel browser con un provider reale. Il registro npm non è accessibile dall'ambiente di preparazione. Non sono state fornite una playlist reale o credenziali VPS. Non è stato effettuato un audit di sicurezza indipendente.
 
 Riferimenti tecnici: https://nextjs.org/docs/app/guides/authentication · https://developer.mozilla.org/docs/Web/API/AnalyserNode · https://github.com/video-dev/hls.js · https://github.com/xqq/mpegts.js · https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html
+# Ultimi embed condivisi su Cloudflare
+
+L'API `/api/youtube/recent` usa il Durable Object `EMBED_HISTORY`, condiviso da
+tutte le istanze tramite il nome `community`. Conserva un array persistente di
+massimo 100 elementi, ciascuno con solo `link` e `addedAt`. Un link già presente
+torna in cima con la nuova data; gli elementi più vecchi vengono rimossi nella
+stessa transazione. La pagina mostra 20 elementi e si aggiorna ogni 30 secondi.
+
+Il prossimo deploy con `wrangler.jsonc` crea automaticamente il binding e lo
+storage tramite la migrazione `embed-history-v1`. L'entrypoint
+`cloudflare-worker.mjs` esporta sia il Worker OpenNext sia il Durable Object.
+Non occorre configurare un database esterno. La vecchia cronologia RAM non viene
+migrata. Con `next dev` o hosting Node senza Cloudflare resta il fallback in RAM,
+condiviso solo nel singolo processo e perso al riavvio.
+

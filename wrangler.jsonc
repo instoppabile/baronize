@@ -1,7 +1,9 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "app",
-  "main": ".open-next/worker.js",
+  "main": "cloudflare-worker.mjs",
+  "durable_objects": { "bindings": [{ "name": "EMBED_HISTORY", "class_name": "EmbedHistoryObject" }] },
+  "migrations": [{ "tag": "embed-history-v1", "new_sqlite_classes": ["EmbedHistoryObject"] }],
   "compatibility_date": "2026-12-10",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": {
