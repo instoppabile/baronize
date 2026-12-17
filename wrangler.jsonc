@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "baronize",
+  "name": "app",
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-12-10",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
@@ -9,7 +9,7 @@
     "binding": "ASSETS"
   },
   "services": [
-    { "binding": "WORKER_SELF_REFERENCE", "service": "baronize" }
+    { "binding": "WORKER_SELF_REFERENCE", "service": "app" }
   ],
   "images": { "binding": "IMAGES" },
   "observability": { "enabled": true }
