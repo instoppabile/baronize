@@ -4,7 +4,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 COPY package.json ./
 RUN npm install
 COPY . .
-RUN npm run check && npm run build
+RUN npm run check && npm run build:next
 
 FROM node:24-alpine AS runner
 WORKDIR /app
