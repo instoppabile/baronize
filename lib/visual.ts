@@ -726,7 +726,7 @@ function drawScene(c:CanvasRenderingContext2D,scene:number,w:number,h:number,t:n
     const opening=sin(turn)**2;
     const points:number[][]=[];
     for(let i=0;i<16;i++){
-      const v=[1,2,4,8].map(bit=>i&bit?1:-1);
+      const v=[1,2,4,8].map<number>(bit=>i&bit?1:-1);
       const rotate=(a:number,b:number,q:number)=>{
         const x=v[a],y=v[b];v[a]=x*cos(q)-y*sin(q);v[b]=x*sin(q)+y*cos(q);
       };
