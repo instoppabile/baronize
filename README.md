@@ -1,0 +1,118 @@
+# Baronize — nodo privato IPTV e YouTube Visualizer
+
+Next.js App Router con due sezioni indipendenti: YouTube Visualizer pubblico su `/`, IPTV privata su `/iptv`. Solo IPTV, account e pannello admin richiedono il login. Nessuna registrazione pubblica: solo l'admin crea gli account. Configurazione e URL IPTV restano sul server. La pagina YouTube non richiede una sessione e non controlla periodicamente il login.
+
+## Avvio locale
+
+Richiede Node.js 24 LTS e npm.
+
+1. `npm install`
+2. Copia `.env.example` in `.env`.
+3. Esegui `npm run admin:secret` in un terminale privato. Conserva la password generata in un password manager e copia la riga `ADMIN_PASSWORD_HASH='...'` nell'env **mantenendo gli apici singoli**, per evitare l'espansione dei caratteri `$`.
+4. Imposta `IPTV_PLAYLIST_URL` e le origini CDN autorizzate in `IPTV_ALLOWED_ORIGINS`.
+5. `npm run dev`, poi apri http://localhost:3000.
+
+Non pubblicare il server di sviluppo. Per la produzione usa HTTPS e la configurazione container qui sotto. Non inserire mai le credenziali in variabili `NEXT_PUBLIC_*`.
+
+## Account, riavvio e recupero
+
+- `MAX_USERS=10` è il limite totale **admin incluso**: inizialmente fino a 9 utenti ordinari. Il limite viene applicato dal backend, anche a richieste dirette alle API. Riavvia per applicare un nuovo valore. Prima di abbassarlo rimuovi gli account in eccesso: un elenco già superiore al limite causa un avvio chiuso agli accessi.
+- L'admin crea gli utenti nel pannello `/admin`, solo con nome utente e password iniziale. Niente email, profili personali o iscrizioni autonome.
+- L'unico dato utente persistente è un array JSON di nomi utente (`ROSTER_FILE`). Non contiene hash, password, sessioni, attività o date. Non modificarlo a caldo.
+- Password utente (solo hash scrypt), sessioni, codici di attivazione, rate limit, chiavi del relay e playlist risiedono soltanto nella memoria del processo.
+- Dopo **ogni riavvio o deploy**, gli utenti sono in attesa di configurazione. L'admin accede con la password di bootstrap e genera dal pannello un codice monouso per ciascun utente. Il codice dura 15 minuti e viene consegnato privatamente; non viene inviato automaticamente né salvato su disco.
+- L'utente apre “Hai un codice di configurazione?” nel login e imposta la nuova password. Il solo nome utente non permette di rivendicare un account.
+- Generare un nuovo codice revoca la password precedente e tutte le sessioni dell'utente. Rimuovere un account revoca immediatamente l'autorizzazione, comprese le connessioni live ancora aperte.
+- `/account` richiede la password attuale per cambiarla e disconnette tutte le sessioni. Requisiti: 15–128 caratteri, niente nome utente, sequenze comuni o lunghe ripetizioni. Sono ammesse passphrase, spazi e Unicode. Gli hash usano scrypt N=131072, r=8, p=1, salt casuale.
+- L'hash admin di bootstrap è un **segreto persistente di configurazione nell'env**, necessario per il recupero dopo il riavvio. La password admin cambiata nel pannello vale solo fino al riavvio; poi torna valida quella di bootstrap. Per modificarla in modo permanente rigenera il segreto nell'env.
+- Cookie sessione HttpOnly, SameSite=Strict, Secure in produzione; token casuali di 256 bit conservati solo come hash in RAM. Sessioni: massimo 12 ore, 30 minuti senza richieste, fino a 5 per account. Nessun localStorage o sessionStorage.
+- Origine e CSRF verificati sulle operazioni che modificano dati; permessi admin verificati sulle API. Rate limit in RAM, senza memorizzare IP. Nessun audit log, storico login o cronologia di visione.
+
+## Restreamer IPTV
+
+`IPTV_PLAYLIST_URL` deve essere una **playlist M3U/M3U8 con elenco canali**, non il manifest di un singolo canale. Viene caricata dal server (massimo 8 MiB / 5000 canali) e rinnovata in RAM ogni 5 minuti su richiesta. Il browser riceve solo nomi, gruppi e identificativi opachi. I loghi remoti della playlist non sono caricati.
+
+- **HLS**: manifest, varianti, segmenti, mappe e chiavi passano dal relay autenticato. Gli URL upstream vengono sostituiti con riferimenti locali cifrati, legati alla sessione e invalidati al riavvio. Le richieste simultanee per la stessa risorsa condividono un solo fetch; cache RAM condivisa, manifest per 1 secondo e segmenti/chiavi per 60 secondi. Nessun file temporaneo. Supporto byte range per segmenti. Manifest con EXT-X-DEFINE o content steering vengono rifiutati.
+- **MPEG-TS HTTP live**: una connessione upstream per canale attivo, distribuita a tutti gli spettatori tramite fan-out in RAM. L'upstream viene chiuso quando esce l'ultimo spettatore. Ogni spettatore ha una coda limitata a 2 MiB; quelli troppo lenti vengono disconnessi. Massimo 50 collegamenti per canale. Il browser usa `mpegts.js`; HLS usa `hls.js` o il supporto nativo.
+- Nessuna transcodifica: codec e DRM devono essere compatibili col browser. Non importa film MP4/VOD, EPG o Xtream Codes. Una playlist M3U8 è distinta dal manifest HLS di un canale.
+- Formato automatico: URL con percorso `.m3u8` → HLS; altri URL → MPEG-TS; MP4 non riproducibili. `IPTV_CHANNEL_FORMAT=hls` oppure `ts` forza il formato di tutta la playlist quando le URL non hanno estensione.
+- `IPTV_ALLOWED_ORIGINS` elenca le origini **esatte** aggiuntive, incluso schema e porta, per stream, redirect, CDN e chiavi. L'origine della playlist è autorizzata automaticamente. Nessun wildcard. Le origini sconosciute vengono escluse/rifiutate. I canali mancanti spesso richiedono un'origine aggiuntiva nell'env.
+- Solo HTTPS per default. `IPTV_ALLOW_HTTP=true` abilita esplicitamente upstream HTTP, non cifrati tra VPS e provider. Mai URL con userinfo (`user:password@host`); eventuali token restano nella query dell'URL server-side.
+- Protezione SSRF: allowlist, controllo su ogni redirect, blocco di IP locali/privati/non globali e connessione all'IP DNS già verificato, senza seconda risoluzione. Non sono supportati provider su reti private. Alcuni intervalli speciali IPv6 vengono rifiutati in modo conservativo.
+- Il provider vede l'IP del VPS, non i singoli spettatori. Può comunque mantenere i propri log. Limiti di connessione/banda/autorizzazione del provider restano applicabili, specialmente quando si aprono canali diversi.
+
+### Limiti in env
+
+| Variabile | Default | Significato |
+| --- | --- | --- |
+| `MAX_USERS` | 10 | Account totali, admin incluso; da 1 a 1000 |
+| `MAX_PARALLEL_CHANNELS` | 4 | Canali distinti simultanei per account, condivisi tra le sessioni; da 1 a 9 |
+| `MAX_LIVE_CHANNELS` | 8 | Canali MPEG-TS distinti simultanei sul nodo; massimo 32 |
+| `RELAY_RAM_MB` | 128 | Cache HLS, tra 16 e 512 MiB |
+
+Le quote canali HLS scadono dopo 45 secondi senza richieste. Chiudendo normalmente un player la quota viene liberata. La cache non è il limite totale di RAM: si aggiungono runtime Next.js, buffering di rete, fan-out e fino a circa 256 MiB per due operazioni scrypt parallele. Il container ha un tetto complessivo di 1 GiB. La riproduzione già bufferizzata nel browser può proseguire per qualche secondo dopo una revoca.
+
+## Produzione su VPS
+
+Esempio per Docker Compose su Linux, **un solo processo e una sola replica**. Le sessioni in RAM non sono condivise tra worker o VPS; non usare PM2 cluster, repliche o hosting serverless con questo modello.
+
+1. Configura `.env`, impostando `APP_ORIGIN=https://tuo-dominio.example` senza slash finale, e il segreto admin.
+2. Installa certificati validi in `deploy/tls/fullchain.pem` e `deploy/tls/privkey.pem`. Il processo Nginx usa UID/GID 101: rendi directory e chiave leggibili da quel gruppo, senza renderle pubbliche (ad esempio directory 750 e chiave 640). Le chiavi TLS non entrano nell'immagine Docker.
+3. Esegui `docker compose up --build -d`.
+4. Esporre solo la porta HTTPS 443. La porta Next.js rimane nella rete interna del compose.
+
+La configurazione inclusa disabilita access/error log Nginx, logging dei container e buffering su file del proxy. Il filesystem del container app è in sola lettura salvo il volume `/data` dei nomi utente; `/tmp` è tmpfs. Core dump disabilitati; `memswap_limit` uguale a `mem_limit` impedisce swap del container sui sistemi che supportano il relativo controllo cgroup. Next telemetry disabilitata. Nessun analytics e nessun font remoto.
+
+Il codice e la configurazione env/TLS rimangono naturalmente persistenti. Per evitare che la RAM venga scritta su disco anche a livello host, verificare swap/cgroup, crash dump, strumenti di monitoraggio e snapshot del VPS. Non aggiungere proxy/CDN/APM con log abilitati. La configurazione non controlla i sistemi del provider o dell'hosting. Con i log disabilitati la diagnosi operativa è limitata; non attivare registrazioni di header, URL o corpi delle richieste per fare debug in produzione.
+
+Il Dockerfile installa le dipendenze in fase di build. Questa consegna non include un lockfile validato: prima del rilascio, installa le dipendenze, conserva `package-lock.json`, esegui le verifiche e aggiorna la build a `npm ci` per ottenere installazioni riproducibili.
+
+## YouTube Visualizer
+
+Separato dall'IPTV: un link carica il player ufficiale su `youtube-nocookie.com`, solo dopo un'azione esplicita. YouTube riceve comunque IP e dati di connessione del browser: questa funzione **non offre la stessa riservatezza del relay IPTV**.
+
+Nella scheda **Link YouTube**, incolla il link e premi **Riproduci**, oppure premi **Prova** lasciando il campo vuoto per il video di esempio. Il player si carica e il visual ambientale rallenta in pausa e accelera in riproduzione seguendo gli eventi Play/Pausa/Stop esposti dall'IFrame API. Il box Visualizer è chiuso di default; si può espandere manualmente e si apre automaticamente quando viene collegata una traccia audio valida. La barra informativa sotto il link è stata rimossa. Nessuna richiesta di condivisione audio viene aperta automaticamente. Questo visual è dichiarato ambientale: non rappresenta frequenze, volume o battiti reali, ed è indipendente dal supporto alla cattura audio della scheda in Firefox/Chrome.
+
+**Analisi audio reale (opzionale: richiede consenso)** attiva Web Audio e la cattura della scheda, dove disponibili. Solo quel comando chiama getDisplayMedia e crea un AudioContext. Il browser richiede la scelta della scheda e il consenso a ogni nuova acquisizione; il sito non può eliminarli. L'iframe YouTube è cross-origin e l'IFrame API non espone campioni audio. Per analisi reale senza condivisione serve invece una sorgente audio controllata dalla pagina (file o stream proprio compatibile con Web Audio/CORS), normalmente avviata con un clic.
+
+L'analisi opzionale richiede HTTPS/localhost e un browser desktop con condivisione audio delle schede. Le preferenze di acquisizione non escludono l'audio prodotto dalla scheda e mantengono l'ascolto locale; sono dipendenti dal supporto del browser. Un'uscita a guadagno zero mantiene attivo il grafo senza duplicare il suono. L'interfaccia distingue segnale, silenzio, traccia silenziata e contesto sospeso. Stop Sharing o chiusura del componente libera le risorse. Non viene registrato o trasmesso audio al server.
+
+L'autoplay di YouTube può comunque essere bloccato dal browser: in quel caso basta premere Play nel player; non viene chiesto alcun permesso di cattura.
+
+### Radio e traccia successiva
+
+Il link viene normalizzato senza perdere il parametro list. Se manca start_radio, viene aggiunto start_radio=1; un valore già presente non viene sovrascritto. Se il link non contiene una playlist e la Radio è attiva, il sito tenta un Mix RD + ID_VIDEO: è una convenzione non documentata come API ufficiale, non una garanzia di suggerimenti nell'embed.
+
+Il player integra l'IFrame API ufficiale, caricata solo dopo l'avvio dell'utente. YouTube gestisce la playlist; alla fine di un brano il sito controlla che non sia già in corso il successivo e richiama nextVideo() solo quando esiste un'altra traccia. Sono disponibili Precedente, Successivo e Solo questo video. I Mix mancanti, le restrizioni di incorporamento e il blocco autoplay vengono segnalati; non viene effettuato scraping dei suggerimenti. Il visual resta collegato alla stessa scheda durante il cambio brano.
+
+La Radio generata e l'integrazione con i suggerimenti reali vanno verificate nel browser: la lista fornita da YouTube può differire dalla pagina principale e può non essere disponibile su youtube-nocookie.com. La libreria API proviene da www.youtube.com (e può caricare script da s.ytimg.com); il dominio del player resta youtube-nocookie.com. Le scelte di privacy della sezione YouTube non equivalgono a quelle del relay IPTV.
+
+Sei test aggiuntivi verificano parametri Radio, conservazione playlist, URL non attendibili, fallback al video singolo e avanzamento condizionato alla disponibilità della traccia successiva.
+
+### Ricerca di canzoni
+
+La home pubblica presenta due schede: **Link YouTube** e **Ricerca avanzata**. La prima conserva il link, il placeholder di esempio e il pulsante Prova per il campo vuoto; include anche Svuota link. La seconda permette di cercare per titolo o artista, ottenere fino a 8 video e selezionare Riproduci. I pannelli conservano campi e risultati quando si cambia scheda, senza interrompere la riproduzione. Le schede supportano frecce, Home/End e attributi ARIA. Il brano selezionato passa alla stessa normalizzazione Radio dei link incollati. Non ci sono richieste a ogni tasto premuto: serve premere Cerca.
+
+La ricerca usa YouTube.js (youtubei.js) sul server: non richiede una chiave Google, cookie o login. Installare le dipendenze aggiornate e ricompilare il sito; con Docker usare docker compose up --build -d. YOUTUBE_API_KEY non viene più utilizzata.
+
+Filtri: pertinenza o popolarità, ultimo mese e durata (breve sotto 3 minuti, media 3–20 minuti, lunga oltre 20 minuti). Privilegia musica aggiunge music alla query: non è un filtro rigoroso per categoria. I risultati non garantiscono l'incorporabilità: rimane disponibile il fallback del player al video singolo. Il brano selezionato continua a usare la Radio/Mix esistente; questa modifica non introduce una nuova coda Mix sul server.
+
+La ricerca usa POST verso /api/youtube/search e non richiede login. YouTube riceve il testo cercato e la connessione del VPS. Query e risultati restano solo in RAM per 10 minuti, massimo 100 voci. Nessuna miniatura remota, cronologia persistente o chiave API. La sessione YouTube.js è condivisa in memoria e non recupera il player JavaScript.
+
+YOUTUBE_SEARCH_DAILY_LIMIT=80 limita le nuove ricerche in 24 ore; massimo 6 al minuto e 2 simultanee. Richieste identiche condividono la chiamata e la cache. Questi limiti sono locali, condivisi tra utenti e si azzerano al riavvio. Errori o blocchi di YouTube lasciano disponibili i link diretti. Le API interne possono cambiare e richiedere un aggiornamento della dipendenza.
+
+I test simulati coprono normalizzazione, filtri, cache, limiti e gestione degli errori. Installazione, build e ricerca reale non sono state verificate in questo ambiente: il registro npm non è raggiungibile.
+
+## Verifiche e stato della consegna
+
+```sh
+npm test
+npm run check
+npm run build
+```
+
+**Eseguiti in questo ambiente:** 41 test Node passati, su password, riavvio, limite account, codici monouso, scadenze, revoche e annullamento connessioni, rate limit, quote canali, parser, allowlist/IP, pinning DNS, token HLS, riscrittura manifest, deduplicazione e fan-out. Nove test aggiuntivi verificano il ciclo di acquisizione audio con dipendenze simulate: ordine del gesto utente, assenza di traccia, consenso negato, annullamento, silenzio, sospensione e pulizia delle risorse.
+
+**Non ancora verificati:** installazione npm, controllo TypeScript completo, build Next.js, container e riproduzione nel browser con un provider reale. Il registro npm non è accessibile dall'ambiente di preparazione. Non sono state fornite una playlist reale o credenziali VPS. Non è stato effettuato un audit di sicurezza indipendente.
+
+Riferimenti tecnici: https://nextjs.org/docs/app/guides/authentication · https://developer.mozilla.org/docs/Web/API/AnalyserNode · https://github.com/video-dev/hls.js · https://github.com/xqq/mpegts.js · https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html

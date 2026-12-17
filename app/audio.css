@@ -1,0 +1,3 @@
+.audio-status{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 15px;margin:0 0 15px;border:1px solid #3c4630;border-radius:8px;background:#1a2016;color:#c5d6aa;font-size:12px;line-height:1.6}.audio-status button{flex-shrink:0;border:1px solid #869a5d;background:#d5fb75;color:#1a2016;border-radius:6px;padding:8px 12px}.spectrum canvas{display:block;width:100%;height:100%}.spectrum{min-height:160px}@media(max-width:600px){.audio-status{align-items:flex-start;flex-direction:column}.link-form button{max-width:145px}}
+
+.visual-stage:not(.ambient-active) .orb{animation-play-state:paused}.visual-controls .capture{max-width:320px;line-height:1.5}
