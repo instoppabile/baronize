@@ -167,6 +167,18 @@
 }
 .history-card { position: relative; }
 .history-card > img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+.history-card-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  height: 2.8em;
+  margin: 12px 14px 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
 .history-card .recent-card-bottom { padding: 6px 10px 6px 14px; gap: 4px; }
 .history-card time { margin-right: auto; min-width: 0; }
 .history-card .recent-card-bottom button {

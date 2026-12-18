@@ -77,6 +77,21 @@ function VideoShelf({ id, title, description, emptyTitle, data, pageSize, busy =
   onSelect: SelectVideo;
 }) {
   const { locale, t } = useLanguage();
+  const [titles, setTitles] = useState<Record<string, string>>({});
+  const videoIds = data.items.map(entry => youtubeSource(entry.link)?.videoId).filter(Boolean).join(',');
+  useEffect(() => {
+    if (!videoIds) return;
+    const abort = new AbortController();
+    void fetch(`/api/youtube/titles?ids=${encodeURIComponent(videoIds)}`, { signal: abort.signal })
+      .then(response => response.ok ? response.json() : null)
+      .then(result => {
+        if (!abort.signal.aborted && result?.titles) {
+          setTitles(previous => ({ ...previous, ...result.titles }));
+        }
+      })
+      .catch(() => {});
+    return () => abort.abort();
+  }, [videoIds]);
   return <section className="recent-embeds" aria-labelledby={id} aria-busy={busy}>
     <div className="recent-heading"><div>
     <h2 id={id}>{title}<span>.</span></h2><p>{description}</p></div><span className="recent-counter">{data.total} <span>/ 100</span></span></div>
@@ -84,10 +99,12 @@ function VideoShelf({ id, title, description, emptyTitle, data, pageSize, busy =
     {data.items.length ? <ol>{data.items.map((entry,index)=>{
       const source=youtubeSource(entry.link);if(!source)return null;
       const number = (data.page - 1) * pageSize + index + 1;
+      const videoTitle = titles[source.videoId] || t('Video YouTube', 'YouTube video') + ' · ' + source.videoId;
       const playLabel = t("Riapri nel player", "Open in the player");
       return <li className="history-card" key={entry.link+entry.addedAt}>
         <img loading="lazy" src={'https://i.ytimg.com/vi/'+source.videoId+'/mqdefault.jpg'}
           alt="" referrerPolicy="no-referrer" onError={event => { event.currentTarget.style.visibility = 'hidden'; }}/>
+        <h3 className="history-card-title" title={videoTitle}>{videoTitle}</h3>
         <div className="recent-card-bottom">
           <time dateTime={entry.addedAt}>{new Date(entry.addedAt).toLocaleString(locale === 'it' ? 'it-IT' : 'en-US')}</time>
           <button className="history-play" type="button" onClick={()=>onSelect(source)}
