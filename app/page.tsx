@@ -13,7 +13,7 @@ export const metadata: Metadata = {
     images: [{ url: image, width: 1200, height: 630, alt: socialImageAlt }],
   },
   twitter: {
-    کارت: 'summary_large_image', title: siteTitle, description: siteDescription,
+    card: 'summary_large_image', title: siteTitle, description: siteDescription,
     images: [{ url: image, alt: socialImageAlt }],
   },
 };
