@@ -182,11 +182,11 @@ export function GET(request: Request) {
   .site-footer a:focus{outline:2px solid #14190e;outline-offset:3px}
   .site-footer .footer-brand{font:bold 34px/1 Arial,sans-serif;letter-spacing:-1px;margin-right:24px}
 
-  .site-footer nav a,.site-footer .support-link{border:1px solid #687934;border-radius:24px;padding:0 13px;background:#d5fb75}
+  .site-footer nav a,.site-footer .support-link{border:1px solid #687934;border-radius:24px;padding:0 18px;box-sizing:border-box;justify-content:center;white-space:nowrap;font-weight:600;background:#d5fb75}
   .site-footer .support-link,.site-footer nav a:focus,.site-footer nav a:hover{background:#14190e;color:#d5fb75;text-decoration:none}
 
   .site-footer .support-pending{display:inline-block;padding:8px 0}
-  @media(max-width:700px){.site-footer-inner{display:block}.site-footer nav{margin-top:12px}}
+  @media(max-width:700px){.site-footer-inner{display:block}.site-footer nav{margin:18px 0}.site-footer nav a{display:inline-flex;width:48%;margin:0 2% 8px 0}.site-footer .project-links{display:flex;flex-direction:column;align-items:stretch}.site-footer .project-links>a{justify-content:center;margin:0 0 8px}.site-footer .support-link{order:-1;width:100%}}
   @media(max-width:1050px){.search-card{width:48.4%}}
   small{color:#b7b9bf;margin-top:5px;font-weight:400}
   .card:focus,.card:hover:not(:disabled){border-color:#d5fb75;background:#252b1c;color:white}
@@ -283,10 +283,12 @@ export function GET(request: Request) {
         <button id="scenePrev" aria-label="${t('Scena precedente','Previous scene')}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg></button>
         <select id="scenePicker" aria-label="${t('Scegli scena','Choose scene')}"></select>
         <button id="sceneNext" aria-label="${t('Scena successiva','Next scene')}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5l7 7-7 7"/></svg></button>
+        <button id="tapTempo" hidden>Tap ×4</button>
         <button id="wide">Schermo intero</button></div>
       <canvas id="art" tabindex="0" width="768" height="432"></canvas>
       <button id="visualFailure" hidden aria-live="assertive">${t('Visual interrotto. Passa al successivo','Visual stopped. Go to the next scene')}</button>
       <button id="exitArt">Esci</button>
+      <p>${t('Premi 0 quattro volte a tempo per sincronizzare il ritmo.','Press 0 four times to the beat to sync the visuals.')} </p>
       <p>Effetti ambientali simulati · Frecce per cambiare scena · OK per uscire da schermo intero</p>
     </div>
   </section>
@@ -328,7 +330,7 @@ export function GET(request: Request) {
   <footer class="site-footer"><div class="site-footer-inner">
     <a class="footer-brand" href="/legacy?lang=${locale}"><img class="brand-icon" src="/icon.svg" width="38" height="38" alt=""/>baronize</a>
     <nav aria-label="Condividi Baronize"><b>Condividi Baronize</b>
-      ${shareLinks(siteUrl.href, locale).map(platform => render`<a href="${escapeAttribute(platform.url)}" target="_blank" rel="noopener noreferrer" aria-label="Condividi Baronize su ${platform.name}"><svg class="ui-icon" width="17" height="17" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="${socialPaths[platform.name]}"/></svg>${platform.name}</a>`).join('')}
+      ${shareLinks(siteUrl.href, locale).map(platform => render`<a href="${escapeAttribute(platform.url)}" target="_blank" rel="noopener noreferrer" aria-label="Condividi Baronize su ${platform.name}"><svg class="ui-icon" width="17" height="17" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="${socialPaths[platform.name]}"/></svg>${platform.name === 'X' ? 'X Twitter' : platform.name}</a>`).join('')}
     </nav>
     <div class="project-links"><a href="${escapeAttribute(repository)}" target="_blank" rel="noopener noreferrer">Repository pubblica ${icon('arrow')}</a>
     ${render`<a class="support-link" href="/tips?tv=1&amp;lang=${locale}">${icon('coffee')} Offrimi un caffè</a>`}

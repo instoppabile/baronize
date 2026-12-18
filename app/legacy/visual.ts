@@ -6,6 +6,19 @@ function createVisual(){
   var ctx, mode=0, running=0, last=0, t=0, distance=0, paused=false, videoFull=false;
   var W=768,H=432, tau=Math.PI*2, sin=Math.sin, cos=Math.cos, peaks=[], stars=[], palette=[];
   var i, bg, spectrum, glow, original='', active=false;
+  var rhythm=null, tap=el('tapTempo'), tapTimer;
+  function sample(){
+    var value=rhythm && rhythm.read(player,Date.now());
+    var hidden=!value||!value.running;
+    if(tap.hidden!==hidden)tap.hidden=hidden;
+    return value;
+  }
+  tap.onclick=function(){
+    if(!rhythm)return;
+    tap.textContent=rhythm.tap(player,Date.now())||'Tap ×4';
+    clearTimeout(tapTimer);
+    tapTimer=setTimeout(function(){tap.textContent='Tap ×4';},1800);
+  };
   function init(){
     if(ctx)return true;
     try{ctx=canvas.getContext('2d',{alpha:false});}catch(e){}
@@ -93,6 +106,8 @@ function createVisual(){
     ctx.restore();
   }
   function draw(dt){
+    var pulse=sample();
+    if(pulse)dt*=pulse.running ? .65+1.6*Math.exp(-6*((pulse.beat%1+1)%1)):0;
     t+=dt*(paused ? 0.12:1);ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
     if(mode===0)eq(dt);else if(mode===1)spectral();else space(mode===2,dt*(paused ? 0.12:1));
   }
@@ -118,6 +133,7 @@ function createVisual(){
     if(!loading)return;
     loading=false;
     shared=Array.from&&Math.hypot&&Math.log2&&Math.log10&&window.BaronVisuals;
+    if(window.BaronRhythm)rhythm=window.BaronRhythm();
     names=shared?shared.scenes:['EQ','Spectral','Warp','Time Traveler'];
     for(var j=0;j<names.length;j++){
       var option=document.createElement('option');
@@ -141,7 +157,7 @@ function createVisual(){
     try{
       if(!names.length){load();return;}
       if(shared){
-        engine=shared.animate(canvas,mode,function(){return null;},function(){return !paused;},false,fail,true);
+        engine=shared.animate(canvas,mode,function(){return null;},function(){return !paused;},false,fail,true,sample);
       }else if(init())running=requestAnimationFrame(tick);
       else fail();
     }catch(e){fail();}
@@ -203,7 +219,11 @@ function createVisual(){
     if(active&&(code===27||code===10009||code===461||code===8||code===13)){
       e.preventDefault();back();return;
     }
+    if(code===48&&e.target.tagName!=='INPUT'&&!tap.hidden&&!videoFull&&!stage.hidden){
+      e.preventDefault();if(!e.repeat)tap.click();return;
+    }
     if(!active&&!panel.contains(e.target))return;
+    if(e.target===tap)return;
     if(!stage.hidden&&(code===37||code===39)&&(active||stage.contains(e.target))){
       e.preventDefault();choose(mode+(code===37?-1:1));if(!active)picker.focus();
     }

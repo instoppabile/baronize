@@ -16,7 +16,7 @@ export default function SiteShare({ locale }: { locale: Locale }) {
             aria-label={`${t("Condividi Baronize su", "Share Baronize on")} ${platform.name}`}>
             <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true">
               <path d={socialPaths[platform.name]}/>
-            </svg>{platform.name}
+            </svg>{platform.name === 'X' ? 'X Twitter' : platform.name}
           </a>
         </li>)}</ul>
       </nav>

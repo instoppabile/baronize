@@ -83,8 +83,11 @@
 
 .site-footer li a,
 .site-footer .support-link {
-  padding: 0 10px;
+  padding: 0 18px;
   border: 1px solid #14190e66;
+  justify-content: center;
+  box-sizing: border-box;
+  white-space: nowrap;
   border-radius: 24px; font-weight: 600; background: var(--lime);
 }
 
@@ -105,7 +108,7 @@
 }
 .ui-icon { vertical-align: -0.14em; flex-shrink: 0; pointer-events: none; }
 .site-footer .ui-icon { font-size: 18px; }
-.site-footer .support-link { padding: 0 18px; }
+
 .site-footer .support-link:focus-visible { outline-color: #14190e; }
 @media (max-width: 900px) {
   .site-footer { background-size: 28% 100%; }
@@ -152,3 +155,13 @@
   overflow-wrap: anywhere;
 }
 .song-search li small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+@media (max-width: 650px) {
+  .site-footer-inner { gap: 20px; }
+  .site-footer ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .site-footer li { min-width: 0; }
+  .site-footer li a { display: flex; width: 100%; }
+  .site-footer .project-links { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+  .site-footer .support-link { order: -1; width: 100%; }
+  .site-footer .project-links > a { justify-content: center; }
+}

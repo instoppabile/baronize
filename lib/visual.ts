@@ -47,8 +47,29 @@ const palettes = [
   ['#6defff','#416aff','#ae68ff','#ffebff']
 ];
 
+// Phase-shifted sweeps keep the glass, electrode and sparks in the same gamut.
+// Return hex so the TV canvas can reuse translucent() for gradient stops.
+function teslaPalette(seconds:number){
+  function tone(phase:number,lightness:number){
+    const hue=274+56*cos(turnTesla+phase);
+    const amplitude=.94*Math.min(lightness,1-lightness);
+    function channel(offset:number){
+      const k=(offset+hue/30)%12;
+      return Math.round(255*(lightness-amplitude*Math.max(-1,Math.min(k-3,9-k,1))));
+    }
+    return '#'+(0x1000000+channel(0)*65536+channel(8)*256+channel(4)).toString(16).slice(1);
+  }
+  const turnTesla=tau*seconds/72;
+  return [
+    tone(PI,.66),tone(1.7,.58),tone(.9,.71),tone(0,.92),
+    tone(0,.62),tone(1.55,.62),tone(PI,.61),tone(-.72,.62),
+    tone(1.7,.22),tone(2.1,.075),tone(1.95,.15),tone(1.65,.39),
+    tone(PI,.85),tone(-.72,.46),tone(0,.83),tone(1.55,.9)
+  ];
+}
+
 export function animate(canvas: HTMLCanvasElement, index: number, signal: () => AnalyserNode | null,
-  playing: () => boolean, initialPause: boolean, onFailure: () => void = ()=>{}, tv=false) {
+  playing: () => boolean, initialPause: boolean, onFailure: () => void = ()=>{}, tv=false, rhythm?:()=>import('./rhythm.ts').RhythmSample) {
   let paused=initialPause;
   let hueTime=0;
   const ctx = canvas.getContext('2d')!;
@@ -64,7 +85,8 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
   let top=0,bottom=0;
   const bins = new Uint8Array(1024);
   const ambient = createAmbient();
-  const haloLight=scene===0 ? document.createElement("canvas") : null;
+  const haloLight=scene===0 ? createHaloCycle() : null;
+  const silkTint=scene===1 ? createSilkTint() : null;
   const school=scene===5 ? createSchool() : null;
   const nebula=scene===8 ? createNebula(tv?min(960,canvas.clientWidth):canvas.clientWidth,()=>density[quality]) : null;
   const travel=scene===7 ? createTraveller(()=>density[quality]) : null;
@@ -99,11 +121,12 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
         quality++;slow=fast=0;measure();
       }
     }
-    const dt=min(.05,(now-last)/1000);
-    const colors=warpPalette ? warpPalette(still?0:dt) : palettes[max(0,scene)];
+    const sync=meter ? null : rhythm?.();
+    const dt=sync && !sync.running ? 0 : min(.05,(now-last)/1000);
+    const colors=scene===10 ? teslaPalette(hueTime) : warpPalette ? warpPalette(still?0:dt) : palettes[max(0,scene)];
     last=now;
     age+=dt;
-    const intro=still?0:exp(-age*4);
+    const intro=still||!dt?0:exp(-age*4);
     if(meter && (!still || age===dt)) {
       if(scene<0) meter.getFloatFrequencyData(fft);
       else meter.getByteFrequencyData(bins);
@@ -113,12 +136,12 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
       mid=smooth(mid,band(220,1900,hz));
       high=smooth(high,band(3200,11000,hz));
     } else if(!meter) {
-      ({bass,mid,high}=ambient(still?0:dt,bins,fft));
+      ({bass,mid,high}=ambient(still?0:dt,bins,fft,sync));
     }
     if(!still) t+=dt*(.42+bass*1.6)+intro*dt*3;
     // Shift the entire canvas at a steady pace, independent of the beat.
     if(!still) hueTime+=dt;
-    const hue=warpPalette || school || scene===0 || scene===1 ? 0 : hueDrift.degrees*sin(tau*hueTime/hueDrift.seconds);
+    const hue=scene===10 || extra || warpPalette || school || scene===0 || scene===1 ? 0 : hueDrift.degrees*sin(tau*hueTime/hueDrift.seconds);
     canvas.style.filter=`hue-rotate(${hue.toFixed(2)}deg)`;
     ctx.setTransform(canvas.width/w,0,0,canvas.height/h,canvas.width/2,canvas.height/2);
     ctx.globalCompositeOperation='source-over';
@@ -128,7 +151,7 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
       ctx.save();
       ctx.globalAlpha=1;
       ctx.translate(0,(top-bottom)/2);
-      extra.draw(ctx,w,h,min(safeW,safeH)/2,t,bass,mid,high);
+      extra.draw(ctx,w,h,min(safeW,safeH)/2,t,bass,mid,high,hueTime);
       ctx.restore();
       return;
     }
@@ -144,7 +167,7 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
       ctx.save();
       ctx.translate(0,(top-bottom)/2);
       ctx.scale(1-.62*intro,1-.62*intro);
-      drawHalo(ctx,haloLight,safeW,safeH,t,bass,mid,high,hueTime);
+      drawHalo(ctx,haloLight(still?0:dt),safeW,safeH,t,bass,mid,high,hueTime);
       ctx.restore();
       return;
     }
@@ -172,9 +195,9 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
       ctx.translate(0,(top-bottom)/2);
       ctx.scale(1-.62*intro,1-.62*intro);
     }
-    if(scene===1) {
+    if(silkTint) {
       ctx.save();
-      drawSilk(ctx,safeW,safeH,t,bass,mid,high,hueTime);
+      drawSilk(ctx,safeW,safeH,t,bass,mid,high,hueTime,silkTint(still?0:dt));
       ctx.restore();
       ctx.globalAlpha=1;
       return;
@@ -425,7 +448,42 @@ function createTraveller(density:()=>number){
   };
 }
 
-function drawHalo(c:CanvasRenderingContext2D,light:HTMLCanvasElement,w:number,h:number,t:number,
+function createHaloCycle(){
+  const light=document.createElement('canvas');
+  const palette=['#00eaff','#1760ff','#912aff','#ff1945','#ff8200','#ffed00','#00ff63'];
+  const first=Math.floor(Math.random()*palette.length);
+  let count=1, direction=1;
+  const hold=()=>3+Math.random()*6;
+  const fade=()=>2+Math.random()*3;
+  let elapsed=-hold(), duration=fade();
+  const state={light,colors:palette.map(()=>palette[first]),dirty:true};
+  return (dt:number)=>{
+    elapsed+=dt;
+    if(elapsed<=0) return state;
+    const u=min(1,elapsed/duration);
+    const blend=u*u*(3-2*u);
+    // Fixed angular slots keep the other hues stationary during a fade.
+    const n=direction>0?count:count-1;
+    const colors=state.colors;
+    const base=palette[first], next=palette[(first+n)%palette.length];
+    const amount=direction>0?blend:1-blend;
+    colors[n]='#'+[1,3,5].map(k=>{
+      const a=parseInt(base.slice(k,k+2),16),b=parseInt(next.slice(k,k+2),16);
+      return ('0'+Math.round(a+(b-a)*amount).toString(16)).slice(-2);
+    }).join('');
+    state.dirty=true;
+    if(u===1){
+      count+=direction;
+
+      if(count===1 || count===palette.length) direction*=-1;
+      elapsed=-hold();
+      duration=fade();
+    }
+    return state;
+  };
+}
+
+function drawHalo(c:CanvasRenderingContext2D,state:ReturnType<ReturnType<typeof createHaloCycle>>,w:number,h:number,t:number,
   bass:number,mid:number,high:number,seconds:number) {
   const radius=min(w,h)*(.362+.046*bass+.009*sin(t*1.6));
   const phase=seconds*tau/120;
@@ -434,10 +492,14 @@ function drawHalo(c:CanvasRenderingContext2D,light:HTMLCanvasElement,w:number,h:
 
   // Feather the spectrum on both sides of the rim, keeping the centre dark.
   const extent=1.65;
-  const size=min(1536,Math.ceil(min(w,h)*1.6));
-  if(light.width!==size || light.height!==size){
-    light.width=light.height=size;
+  const {light,colors}=state;
+  const size=384;
+  if(state.dirty){
+    if(light.width!==size || light.height!==size) light.width=light.height=size;
     const g=light.getContext('2d')!;
+    g.setTransform(1,0,0,1,0,0);
+    g.clearRect(0,0,size,size);
+    g.globalCompositeOperation='source-over';
     g.translate(size/2,size/2);
     g.scale(size/(2*extent),size/(2*extent));
     const bloom=g.createRadialGradient(0,0,0,0,0,extent);
@@ -449,7 +511,8 @@ function drawHalo(c:CanvasRenderingContext2D,light:HTMLCanvasElement,w:number,h:
     g.fillStyle=bloom;
     g.fillRect(-extent,-extent,2*extent,2*extent);
     g.globalCompositeOperation='source-in';
-    g.fillStyle=haloSpectrum(g,0);
+    g.fillStyle=haloSpectrum(g,0,colors);
+    state.dirty=false;
     g.fillRect(-extent,-extent,2*extent,2*extent);
   }
   c.save();
@@ -457,7 +520,7 @@ function drawHalo(c:CanvasRenderingContext2D,light:HTMLCanvasElement,w:number,h:
   c.globalAlpha=.72+.28*bass;
   c.drawImage(light,-extent,-extent,2*extent,2*extent);
   c.restore();
-  c.strokeStyle=haloSpectrum(c,phase);
+  c.strokeStyle=haloSpectrum(c,phase,colors);
 
   // Flowing strands converge into a single luminous edge.
   const steps=360;
@@ -487,27 +550,40 @@ function drawHalo(c:CanvasRenderingContext2D,light:HTMLCanvasElement,w:number,h:
   c.stroke();
 }
 
-function haloSpectrum(c:CanvasRenderingContext2D,phase:number){
+function haloSpectrum(c:CanvasRenderingContext2D,phase:number,colors:string[]){
   const spectrum=typeof c.createConicGradient==='function'
     ? c.createConicGradient(phase,0,0)
     : c.createLinearGradient(-cos(phase),-sin(phase),cos(phase),sin(phase));
-  for(let i=0;i<=24;i++) spectrum.addColorStop(i/24,`hsl(${i*15+185},100%,54%)`);
+  for(let i=0;i<=colors.length;i++) spectrum.addColorStop(i/colors.length,colors[i%colors.length]);
   return spectrum;
 }
 
+function createSilkTint(){
+  let elapsed=0, duration=6+Math.random()*6, split=false;
+  return (dt:number)=>{
+    elapsed+=dt;
+    if(elapsed>=duration){
+      elapsed-=duration;
+      duration=6+Math.random()*6;
+      split=!split;
+    }
+    const u=min(1,elapsed/5);
+    const fade=u*u*(3-2*u);
+    return 72*(split?fade:1-fade);
+  };
+}
+
 function drawSilk(c:CanvasRenderingContext2D,w:number,h:number,t:number,
-  bass:number,mid:number,high:number,colorSeconds:number) {
+  bass:number,mid:number,high:number,colorSeconds:number,separation:number) {
   const x=w*.5, y=h*(.293+.046*bass), time=t*.38;
   const hue=185+360*(colorSeconds%120)/120;
   const threads=min(264,max(108,Math.ceil(h*.4)));
   for(let layer=0;layer<2;layer++){
     const a=time+layer*2.7, sign=layer?-1:1;
-    const tint=hue+layer*48;
+    const tint=hue+layer*separation;
     const ink=c.createLinearGradient(-x,0,x,0);
-    for(let stop=0;stop<=16;stop++){
-      const f=stop/16;
-      const angle=tint+420*(f-.5);
-      ink.addColorStop(f,`hsla(${angle},92%,60%,${min(1,f*7,(1-f)*7)})`);
+    for(const f of [0,1/7,6/7,1]){
+      ink.addColorStop(f,`hsla(${tint},92%,60%,${min(1,f*7,(1-f)*7)})`);
     }
     c.strokeStyle=ink;
     const center=.28*sin(a*.81), lift=.55+.19*cos(a);
@@ -885,7 +961,7 @@ function drawScene(c:CanvasRenderingContext2D,scene:number,w:number,h:number,t:n
   } else {
     // Plasma globe. The contact points glide along the inside of the glass.
     const pulse=.5+.5*sin(t*2.4);
-    glow(0,0,1.95,'#4520bf',.32+bass*.2);
+    glow(0,0,1.95,p[11],.32+bass*.2);
     // Measure the actual canvas edges in globe coordinates, including the intro zoom.
     const {a:sx,d:sy,e:cx,f:cy}=c.getTransform();
     const arcs=Array.from({length:4},(_,j)=>{
@@ -907,18 +983,18 @@ function drawScene(c:CanvasRenderingContext2D,scene:number,w:number,h:number,t:n
         .61*sin(phase+u*5)+.24*sin(13*u-t*2+phase)
         +(.08+.12*high)*cos(34*u+t*4)+.04*sin(76*u-phase*3));
       const arc=c.createLinearGradient(.97,0,end,0);
-      arc.addColorStop(0,'#ff57c8');arc.addColorStop(.4,'#893aff');
-      arc.addColorStop(.82,'#497aff');arc.addColorStop(1,'#83ffff');
+      arc.addColorStop(0,p[7]);arc.addColorStop(.4,p[5]);
+      arc.addColorStop(.82,p[6]);arc.addColorStop(1,p[12]);
       c.strokeStyle=arc;c.beginPath();
       for(let i=0;i<=80;i++) c.lineTo(.97+span*i/80,bend(i/80));
       stroke(power*.08,.18);stroke(power*.18,.078);stroke(power*.52,.024);
-      c.strokeStyle='#d9edff';stroke(power*.92,.005+.006*high);
+      c.strokeStyle=p[15];stroke(power*.92,.005+.006*high);
       const u=(wave-.6)/.4;
       if(u>0) glow(.97+span*u,bend(u),.14+.09*bass,p[0],power*.75);
       c.restore();
       c.save();c.translate(end*x,end*y);
       if(dx<dy) c.rotate(PI/2);
-      glow(0,0,.34+.21*bass,'#354fff',power);
+      glow(0,0,.34+.21*bass,p[6],power);
       c.scale(1,.21);
       glow(0,0,.55+.23*mid,p[0],power*.78);
       glow(0,0,.16,'#ffffff',power);
@@ -926,11 +1002,11 @@ function drawScene(c:CanvasRenderingContext2D,scene:number,w:number,h:number,t:n
     }
     c.restore();
     const glass=c.createRadialGradient(0,0,0,0,0,.98);
-    glass.addColorStop(0,'#471282');
-    glass.addColorStop(.64,'#100528');
-    glass.addColorStop(.92,'#251152');
-    glass.addColorStop(.985,'#6434ac');
-    glass.addColorStop(1,'#a8baff');
+    glass.addColorStop(0,p[8]);
+    glass.addColorStop(.64,p[9]);
+    glass.addColorStop(.92,p[10]);
+    glass.addColorStop(.985,p[11]);
+    glass.addColorStop(1,p[12]);
     c.fillStyle=glass;c.globalAlpha=.78;
     c.beginPath();c.arc(0,0,.98,0,tau);c.fill();
     c.strokeStyle=p[2];stroke(.1,.065);stroke(.32,.006);
@@ -940,10 +1016,10 @@ function drawScene(c:CanvasRenderingContext2D,scene:number,w:number,h:number,t:n
     for(const {seed,phase,angle,power,wave} of arcs){
       c.save();c.rotate(angle);
       const plasma=c.createLinearGradient(0,0,.97,0);
-      plasma.addColorStop(0,'#ff509c');
-      plasma.addColorStop(.38,'#954bff');
-      plasma.addColorStop(.76,'#4e78ff');
-      plasma.addColorStop(1,'#ff4bb6');
+      plasma.addColorStop(0,p[4]);
+      plasma.addColorStop(.38,p[5]);
+      plasma.addColorStop(.76,p[6]);
+      plasma.addColorStop(1,p[7]);
       // A soft travelling sheath surrounds each discharge.
       const axis=(u:number)=>sin(PI*u)*(.21*sin(phase+u*4)+.043*cos(14*u-t*2+seed)
         +(.009+high*.012)*sin(32*u+t*4+seed));
@@ -965,10 +1041,10 @@ function drawScene(c:CanvasRenderingContext2D,scene:number,w:number,h:number,t:n
       c.strokeStyle=plasma;
       stroke(power*.08,.21);stroke(power*.14,.12);
       stroke(power*.26,.062);stroke(power*.54,.027);
-      c.strokeStyle='#e3ccff';stroke(power*.88,.007+high*.005);
-      glow(.97,0,.36,'#d32191',power*.83);
-      glow(.97,0,.12,'#ff549c',power);
-      c.strokeStyle='#ff68be';
+      c.strokeStyle=p[15];stroke(power*.88,.007+high*.005);
+      glow(.97,0,.36,p[13],power*.83);
+      glow(.97,0,.12,p[7],power);
+      c.strokeStyle=p[7];
       c.beginPath();c.arc(0,0,.97,-.19,.19);stroke(power*.34,.035);
       c.beginPath();c.arc(0,0,.97,-.075,.075);stroke(power,.009);
       c.scale(1,2.4);glow(.97,0,.045,p[3],power);
@@ -977,22 +1053,22 @@ function drawScene(c:CanvasRenderingContext2D,scene:number,w:number,h:number,t:n
     c.restore();
     // Reflections on the near side of the glass.
     const sheen=c.createRadialGradient(-.36,-.59,0,-.36,-.59,.48);
-    sheen.addColorStop(0,translucent('#b2ddff',0x48));sheen.addColorStop(1,translucent('#829fff',0x00));
+    sheen.addColorStop(0,translucent(p[12],0x48));sheen.addColorStop(1,translucent(p[12],0x00));
     c.globalAlpha=.68;c.fillStyle=sheen;
     c.beginPath();c.ellipse(-.35,-.61,.39,.115,-.54,0,tau);c.fill();
     c.strokeStyle=p[0];c.beginPath();c.arc(0,0,.945,.52,1.26);stroke(.28,.009);
-    glow(0,0,.61+.14*bass,'#892aff',.47);
-    glow(0,0,.32+.08*bass,'#ff3488',.72+.17*pulse);
+    glow(0,0,.61+.14*bass,p[5],.47);
+    glow(0,0,.32+.08*bass,p[4],.72+.17*pulse);
     const core=.135+.035*bass;
     const electrode=c.createRadialGradient(-.04,-.05,0,0,0,core);
-    electrode.addColorStop(0,'#fffaff');
-    electrode.addColorStop(.55,'#ffb3da');
-    electrode.addColorStop(.88,'#ff448d');
-    electrode.addColorStop(1,'#ffeaff');
+    electrode.addColorStop(0,p[3]);
+    electrode.addColorStop(.55,p[14]);
+    electrode.addColorStop(.88,p[4]);
+    electrode.addColorStop(1,p[3]);
     c.globalCompositeOperation='source-over';c.globalAlpha=1;
     c.fillStyle=electrode;c.beginPath();c.arc(0,0,core,0,tau);c.fill();
     c.globalCompositeOperation='lighter';
-    c.strokeStyle='#c4eaff';
+    c.strokeStyle=p[12];
     c.beginPath();c.arc(0,0,.92,3.68,4.35);stroke(.14,.021);
     c.beginPath();c.arc(0,0,.94,3.83,4.24);stroke(.44,.008);
   }

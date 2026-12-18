@@ -98,3 +98,7 @@ header + .visualizer-box{margin-top:28px}
   position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:5;
   background:#d5fb75;color:#111;height:auto;padding:14px 20px;max-width:90%;font-weight:600;
 }
+
+.vision-head button.tap-tempo,.mic-input{width:auto;padding:0 10px;font-size:12px;white-space:nowrap;color:var(--light,#d5fb75);border:1px solid #ffffff30;border-radius:8px;background:#090c17bb;min-height:36px}
+.visualizer-box .visualizer-bar{flex-wrap:wrap}
+@media(max-width:500px){.vision-head span{letter-spacing:0;font-size:9px}.vision-head button.tap-tempo{padding:0 6px}}

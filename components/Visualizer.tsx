@@ -1,6 +1,7 @@
 'use client';
 import { useLanguage } from './LocaleProvider';
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { createRhythm } from '../lib/rhythm.ts';
+import { useMemo, useEffect, useRef, useState, type RefObject } from 'react';
 import type { AudioCapture, AudioStatus } from '../lib/audio-capture.ts';
 import type { Track } from './YouTubeRadioPlayer';
 import { animate, scenes } from '../lib/visual.ts';
@@ -12,10 +13,21 @@ export default function Visualizer({open,capture,status,playing,mode,video,hasVi
 }) {
   const { t } = useLanguage();
 
+  const player=track?.player;
+  const rhythm=useMemo(()=>createRhythm(),[player,track?.title]);
+  const [feedback,setFeedback]=useState('');
+  const [smart,setSmart]=useState(false);
+  useEffect(()=>{
+    if(!feedback)return;
+    const timer=setTimeout(()=>setFeedback(''),1800);
+    return ()=>clearTimeout(timer);
+  },[feedback]);
   const canvas=useRef<HTMLCanvasElement>(null);
   const engine=useRef<ReturnType<typeof animate>|null>(null);
   const frozen=useRef(false);
   const active=useRef(playing);
+  const live=useRef(status==='running');
+  useEffect(()=>{live.current=status==='running';},[status]);
   const [failed,setFailed]=useState(false);
   const [scene,setScene]=useState(0);
   const [paused,setPaused]=useState(false);
@@ -24,11 +36,16 @@ export default function Visualizer({open,capture,status,playing,mode,video,hasVi
   useEffect(()=>{
     if(!open || !canvas.current) return;
     setFailed(false);
+    let synced:boolean|undefined;
     const fail=()=>setFailed(true);
-    try{engine.current=animate(canvas.current,scene,()=>capture.current?.analyser??null,()=>active.current,frozen.current,fail);}
+    try{engine.current=animate(canvas.current,scene,()=>live.current ? capture.current?.analyser??null : null,()=>active.current,frozen.current,fail,false,()=>{
+      const sample=rhythm.read(player??null,Date.now());
+      if(!!sample!==synced){synced=!!sample;setSmart(synced);}
+      return sample;
+    });}
     catch{fail();}
     return ()=>{engine.current?.destroy();engine.current=null;};
-  },[open,scene,capture]);
+  },[open,scene,capture,player,rhythm]);
   useEffect(()=>{frozen.current=paused;engine.current?.pause(paused);},[paused]);
   useEffect(()=>{
     if(!mode) { setIdle(false); return; }
@@ -46,7 +63,6 @@ export default function Visualizer({open,capture,status,playing,mode,video,hasVi
       events.forEach(name=>document.removeEventListener(name,wake,true));
     };
   },[mode]);
-  const player=track?.player;
   function seek(delta:number){
     if(player) player.seekTo(Math.max(0,player.getCurrentTime()+delta),true);
   }
@@ -63,7 +79,7 @@ export default function Visualizer({open,capture,status,playing,mode,video,hasVi
     {control(t('Successivo','Next'),'M19 5v14M5 5l11 7-11 7z',()=>player?.nextVideo(),!track?.playlist)}
   </div>;
   const title=<strong className="track-title" title={track?.title}>{track?.title}</strong>;
-  const label=paused?t("Visual in pausa", "Visuals paused"):status==='running'?'Audio live':status==='idle'||status==='selecting'?'Ambient':t("In attesa di audio", "Waiting for audio");
+  const label=paused?t("Visual in pausa", "Visuals paused"):status==='running'?'Audio live':smart?'Smart Ambient':'Ambient';
   return <div data-idle={!!mode && idle} className={'vision v'+scene} role="region" aria-label={t("Visualizzatore musicale", "Music visualizer")}>
     {open && <canvas key={scene} ref={canvas} aria-hidden="true"/>}
     {open && !video && failed && <button type="button" className="visual-failure"
@@ -72,6 +88,9 @@ export default function Visualizer({open,capture,status,playing,mode,video,hasVi
     </button>}
     <div className="vision-head">
       {!video && <span><i/>{label}</span>}
+      {!video && smart && playing && player && status!=='running' &&
+        <button type="button" className="tap-tempo" title={t('Batti quattro volte a tempo','Tap four times to the beat')}
+          onClick={()=>setFeedback(rhythm.tap(player,Date.now()))}>{feedback||'Tap ×4'}</button>}
       {mode && hasVideo && <div className="view-switch">
         <button type="button" aria-pressed={video} onClick={()=>switchView(true)}>Video</button>
         <button type="button" aria-pressed={!video} onClick={()=>switchView(false)}>Visuals</button>
