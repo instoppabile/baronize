@@ -30,3 +30,7 @@ assert(testPage.includes('referrerpolicy="strict-origin-when-cross-origin"'));
 assert(testPage.includes('onAutoplayBlocked')&&testPage.includes('recent?page='));
 new Function(testPage.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)[1]);
 console.log('OK: autoplay, ricerca, archivio e player no-cookie');
+assert((await html('?v=')).includes('list=RDDlhWPVJNAOo&amp;listType=playlist&amp;start_radio=1'));
+assert((await html('?v='+encodeURIComponent('https://youtu.be/DlhWPVJNAOo?list=PLabc&start_radio=0'))).includes('list=PLabc&amp;listType=playlist&amp;start_radio=0'));
+assert(!(await html('?v=DlhWPVJNAOo&single=1')).includes('list='));
+console.log('OK: Mix, playlist e singolo');
