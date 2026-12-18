@@ -10,9 +10,9 @@
     "safari >= 16.4"
   ],
   "scripts": {
-    "dev": "next dev",
-    "build": "next build && opennextjs-cloudflare build --skipNextBuild",
-    "build:next": "next build",
+    "dev": "node scripts/legacy-visuals.mjs && next dev",
+    "build": "node scripts/legacy-visuals.mjs && next build && opennextjs-cloudflare build --skipNextBuild",
+    "build:next": "node scripts/legacy-visuals.mjs && next build",
     "start": "next start",
     "check": "tsc --noEmit",
     "test": "node --test tests/*.test.ts",

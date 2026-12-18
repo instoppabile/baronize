@@ -2,14 +2,14 @@
 export const visualScript = String.raw`
 function createVisual(){
   var panel=el('visual'), stage=el('stage'), canvas=el('art'), open=el('visualToggle');
-  var buttons=panel.querySelectorAll('[data-scene]'), wide=el('wide'), exit=el('exitArt');
+  var picker=el('scenePicker'), failure=el('visualFailure'), wide=el('wide'), exit=el('exitArt');
   var ctx, mode=0, running=0, last=0, t=0, distance=0, paused=false, videoFull=false;
   var W=768,H=432, tau=Math.PI*2, sin=Math.sin, cos=Math.cos, peaks=[], stars=[], palette=[];
   var i, bg, spectrum, glow, original='', active=false;
   function init(){
     if(ctx)return true;
     try{ctx=canvas.getContext('2d',{alpha:false});}catch(e){}
-    if(!ctx){open.textContent='Canvas non disponibile';return false;}
+    if(!ctx)return false;
     for(i=0;i<64;i++)peaks.push(0);
     for(i=0;i<210;i++){
       var a=Math.random()*tau;
@@ -96,27 +96,81 @@ function createVisual(){
     t+=dt*(paused ? 0.12:1);ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
     if(mode===0)eq(dt);else if(mode===1)spectral();else space(mode===2,dt*(paused ? 0.12:1));
   }
-  function tick(now){
-    if(!last||now-last>=39){draw(last?Math.min(.1,(now-last)/1000):0);last=now;}
-    running=requestAnimationFrame(tick);
-  }
-  function sync(){
+  var engine=null, shared=null, names=[], loading=false, failed=false;
+  function stop(){
+    if(engine){engine.destroy();engine=null;}
     if(running){cancelAnimationFrame(running);running=0;}
     last=0;
-    if(!stage.hidden&&!document.hidden&&!videoFull)running=requestAnimationFrame(tick);
+  }
+  function fail(){
+    failed=true;
+    stop();
+    failure.hidden=false;
+    if(stage.contains(document.activeElement))failure.focus();
+  }
+  function tick(now){
+    try{
+      if(!last||now-last>=39){draw(last?Math.min(.1,(now-last)/1000):0);last=now;}
+      running=requestAnimationFrame(tick);
+    }catch(e){fail();}
+  }
+  function ready(){
+    if(!loading)return;
+    loading=false;
+    shared=Array.from&&Math.hypot&&Math.log2&&Math.log10&&window.BaronVisuals;
+    names=shared?shared.scenes:['EQ','Spectral','Warp','Time Traveler'];
+    for(var j=0;j<names.length;j++){
+      var option=document.createElement('option');
+      option.textContent=(j<9?'0':'')+(j+1)+' / '+names[j];
+      picker.appendChild(option);
+    }
+    choose(mode);
+  }
+  function load(){
+    if(loading)return;
+    loading=true;
+    var script=document.createElement('script');
+    script.src='/legacy-visuals.js';
+    script.onload=script.onerror=ready;
+    document.head.appendChild(script);
+    setTimeout(ready,8000);
+  }
+  function sync(){
+    stop();
+    if(stage.hidden||document.hidden||videoFull||failed)return;
+    try{
+      if(!names.length){load();return;}
+      if(shared){
+        engine=shared.animate(canvas,mode,function(){return null;},function(){return !paused;},false,fail,true);
+      }else if(init())running=requestAnimationFrame(tick);
+      else fail();
+    }catch(e){fail();}
   }
   function choose(n){
-    mode=(n+4)%4;
-    for(var j=0;j<4;j++)buttons[j].setAttribute('aria-pressed',j===mode?'true':'false');
-    canvas.setAttribute('aria-label',buttons[mode].textContent+' · Ambient');
-    if(ctx)draw(0);
+    if(!names.length)return;
+    stop();
+    if(shared){
+      // A fresh context also recovers from a lost canvas or an unbalanced save().
+      var next=canvas.cloneNode(false);
+      canvas.parentNode.replaceChild(next,canvas);
+      canvas=next;
+      canvas.onclick=clickCanvas;
+    }
+    failed=false;failure.hidden=true;
+    mode=(n+names.length)%names.length;
+    picker.selectedIndex=mode;
+    canvas.setAttribute('aria-label',names[mode]+' - Ambient');
+    sync();
+    if(active)canvas.focus();
   }
-  for(i=0;i<4;i++)buttons[i].onclick=function(){choose(Number(this.getAttribute('data-scene')));};
+  picker.onchange=function(){choose(picker.selectedIndex);};
+  el('scenePrev').onclick=function(){choose(mode-1);};
+  el('sceneNext').onclick=function(){choose(mode+1);};
+  failure.onclick=function(){choose(mode+1);if(!active)picker.focus();};
   open.onclick=function(){
-    if(!init())return;
     stage.hidden=!stage.hidden;
     open.setAttribute('aria-expanded',stage.hidden?'false':'true');
-    if(!stage.hidden){choose(mode);panel.scrollIntoView(true);buttons[mode].focus();}
+    if(!stage.hidden){panel.scrollIntoView(true);picker.focus();}
     sync();
   };
   function back(){
@@ -126,6 +180,7 @@ function createVisual(){
     if(leave&&(document.fullscreenElement||document.webkitFullscreenElement)===stage){
       try{leave.call(document);}catch(e){}
     }
+    if(engine)engine.resize();
     wide.focus();
   }
   function changed(){
@@ -133,20 +188,24 @@ function createVisual(){
   }
   wide.onclick=function(){
     original=document.documentElement.style.overflow;document.documentElement.style.overflow='hidden';
-    active=true;stage.className='large';canvas.focus();
+    active=true;stage.className='large';canvas.focus();if(engine)engine.resize();
     var fn=stage.requestFullscreen||stage.webkitRequestFullscreen;
     try{if(fn){var result=fn.call(stage);if(result&&result.catch)result.catch(function(){});}}catch(e){}
   };
   exit.onclick=back;
-  canvas.onclick=function(){if(active)back();else choose(mode+1);};
+  function clickCanvas(){if(active)back();else choose(mode+1);}
+  canvas.onclick=clickCanvas;
   document.addEventListener('keydown',function(e){
     var code=e.keyCode;
+    if(failed&&code===13&&(active||e.target===picker)){
+      e.preventDefault();failure.click();return;
+    }
     if(active&&(code===27||code===10009||code===461||code===8||code===13)){
       e.preventDefault();back();return;
     }
     if(!active&&!panel.contains(e.target))return;
-    if(!stage.hidden&&(code===37||code===39)&&(active||e.target.hasAttribute('data-scene'))){
-      e.preventDefault();choose(mode+(code===37?-1:1));if(!active)buttons[mode].focus();
+    if(!stage.hidden&&(code===37||code===39)&&(active||stage.contains(e.target))){
+      e.preventDefault();choose(mode+(code===37?-1:1));if(!active)picker.focus();
     }
   });
   document.addEventListener('fullscreenchange',changed);

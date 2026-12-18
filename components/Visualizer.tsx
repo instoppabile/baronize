@@ -7,7 +7,7 @@ import { animate, scenes } from '../lib/visual.ts';
 
 
 export default function Visualizer({open,capture,status,playing,mode,video,hasVideo,switchView,track,fullscreen}:{
-  mode:'cinema'|'visualizer'|null; video:boolean; hasVideo:boolean; track:Track|null;
+  mode:boolean; video:boolean; hasVideo:boolean; track:Track|null;
   switchView:(video:boolean)=>void; fullscreen:()=>void; open:boolean; capture:RefObject<AudioCapture|null>; status:AudioStatus; playing:boolean;
 }) {
   const { t } = useLanguage();
@@ -16,16 +16,19 @@ export default function Visualizer({open,capture,status,playing,mode,video,hasVi
   const engine=useRef<ReturnType<typeof animate>|null>(null);
   const frozen=useRef(false);
   const active=useRef(playing);
+  const [failed,setFailed]=useState(false);
   const [scene,setScene]=useState(0);
   const [paused,setPaused]=useState(false);
   const [idle,setIdle]=useState(false);
-  const cinema=mode==='cinema';
   useEffect(()=>{active.current=playing;},[playing]);
   useEffect(()=>{
     if(!open || !canvas.current) return;
-    engine.current=animate(canvas.current,scene,()=>capture.current?.analyser??null,()=>active.current,!cinema && frozen.current);
+    setFailed(false);
+    const fail=()=>setFailed(true);
+    try{engine.current=animate(canvas.current,scene,()=>capture.current?.analyser??null,()=>active.current,frozen.current,fail);}
+    catch{fail();}
     return ()=>{engine.current?.destroy();engine.current=null;};
-  },[open,scene,capture,cinema]);
+  },[open,scene,capture]);
   useEffect(()=>{frozen.current=paused;engine.current?.pause(paused);},[paused]);
   useEffect(()=>{
     if(!mode) { setIdle(false); return; }
@@ -63,19 +66,22 @@ export default function Visualizer({open,capture,status,playing,mode,video,hasVi
   const label=paused?t("Visual in pausa", "Visuals paused"):status==='running'?'Audio live':status==='idle'||status==='selecting'?'Ambient':t("In attesa di audio", "Waiting for audio");
   return <div data-idle={!!mode && idle} className={'vision v'+scene} role="region" aria-label={t("Visualizzatore musicale", "Music visualizer")}>
     {open && <canvas key={scene} ref={canvas} aria-hidden="true"/>}
+    {open && !video && failed && <button type="button" className="visual-failure"
+      onClick={()=>setScene(i=>(i+1)%scenes.length)}>
+      {t("Visual interrotto. Passa al successivo", "Visual stopped. Go to the next scene")}
+    </button>}
     <div className="vision-head">
-      {cinema ? <><img src="/icon.svg#on-dark" width="36" height="36" alt="Baronize"/>{title}{transport}</> :
-        !video && <span><i/>{label}</span>}
+      {!video && <span><i/>{label}</span>}
       {mode && hasVideo && <div className="view-switch">
         <button type="button" aria-pressed={video} onClick={()=>switchView(true)}>Video</button>
         <button type="button" aria-pressed={!video} onClick={()=>switchView(false)}>Visuals</button>
       </div>}
-      {!video && !cinema && control(paused?t('Riprendi visual','Resume visuals'):t('Pausa visual','Pause visuals'),paused?'M7 4L20 12 7 20Z':'M8 5V19 M16 5V19',()=>setPaused(!paused))}
+      {!video && control(paused?t('Riprendi visual','Resume visuals'):t('Pausa visual','Pause visuals'),paused?'M7 4L20 12 7 20Z':'M8 5V19 M16 5V19',()=>setPaused(!paused))}
       {control(mode?t('Esci da schermo intero','Exit full screen'):t('Schermo intero','Full screen'),mode?'M9 3V9H3 M15 3V9H21 M3 15H9V21 M15 21V15H21':'M3 9V3H9 M15 3H21V9 M3 15V21H9 M15 21H21V15',fullscreen)}
     </div>
-    {!video && <div className="vision-bottom">
-      {!cinema && title}
-    <div className="vision-dock" role="group" aria-label={t("Scena", "Scene")}>
+    <div className="vision-bottom">
+      {title}
+    {!video && <div className="vision-dock" role="group" aria-label={t("Scena", "Scene")}>
       <button type="button" aria-label={t("Scena precedente", "Previous scene")} onClick={()=>setScene(i=>(i+scenes.length-1)%scenes.length)}>
         <svg viewBox="0 0 24 24"><path d="M15 5L8 12L15 19"/></svg>
       </button>
@@ -90,8 +96,8 @@ export default function Visualizer({open,capture,status,playing,mode,video,hasVi
       <button type="button" aria-label={t("Scena successiva", "Next scene")} onClick={()=>setScene(i=>(i+1)%scenes.length)}>
         <svg viewBox="0 0 24 24"><path d="M9 5L16 12L9 19"/></svg>
       </button>
-    </div>
-      {!cinema && transport}
     </div>}
+      {transport}
+    </div>
   </div>;
 }

@@ -103,7 +103,10 @@ export function GET(request: Request) {
   #visual{margin:18px 0;padding:12px 16px;border:1px solid #343735;border-radius:16px;background:#17181b}
   #visualToggle{background:transparent;border:0;color:#d5fb75;padding:10px;font-size:22px}
   #visual .tag{letter-spacing:1px}
-  #stage{text-align:center}
+  #stage{text-align:center;position:relative}
+  #scenePicker{background:#16191d;color:#d5fb75;border:1px solid #52564c;border-radius:20px;padding:9px;font-size:18px;max-width:55%}
+  #stage #visualFailure{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:4;background:#d5fb75;color:#111;width:80%;max-width:460px;margin:0}
+  .tools svg{vertical-align:middle}
   #stage button{padding:10px 15px;margin:6px 4px;font-size:18px}
   #stage button[aria-pressed="true"]{background:#d5fb75;color:#111}
   #art{width:100%;height:50vh;display:block;margin:10px 0;background:#030408;border-radius:10px}
@@ -276,10 +279,13 @@ export function GET(request: Request) {
   <section id="visual" hidden>
     <div class="row"><button id="visualToggle" aria-expanded="false" aria-controls="stage"><svg class="ui-icon" width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 12h16"/><path class="vertical" d="M12 4v16"/></svg>Visualizer</button><span class="tag">AMBIENT / TV</span></div>
     <div id="stage" hidden>
-      <div class="tools"><button data-scene="0">EQ</button><button data-scene="1">Spectral</button>
-        <button data-scene="2">Warp</button><button data-scene="3">Time Traveler</button>
+      <div class="tools">
+        <button id="scenePrev" aria-label="${t('Scena precedente','Previous scene')}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <select id="scenePicker" aria-label="${t('Scegli scena','Choose scene')}"></select>
+        <button id="sceneNext" aria-label="${t('Scena successiva','Next scene')}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5l7 7-7 7"/></svg></button>
         <button id="wide">Schermo intero</button></div>
       <canvas id="art" tabindex="0" width="768" height="432"></canvas>
+      <button id="visualFailure" hidden aria-live="assertive">${t('Visual interrotto. Passa al successivo','Visual stopped. Go to the next scene')}</button>
       <button id="exitArt">Esci</button>
       <p>Effetti ambientali simulati · Frecce per cambiare scena · OK per uscire da schermo intero</p>
     </div>
@@ -626,7 +632,7 @@ const client = String.raw`
       keys[(keys.indexOf(e.target)+(k===37?-1:1)+keys.length)%keys.length].focus();
       e.preventDefault();
     }else if(k===40){
-      if(effects.getAttribute('aria-pressed')==='true')el('stage').querySelector('[aria-pressed=true]').focus();
+      if(effects.getAttribute('aria-pressed')==='true')el('scenePicker').focus();
       else frame.focus();
       e.preventDefault();
     }

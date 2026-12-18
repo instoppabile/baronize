@@ -38,21 +38,20 @@ export default function Experience({csrf = '', initialTab = 'youtube'}:Experienc
   const [youtubePlaying,setYoutubePlaying]=useState(false);
   const [track,setTrack]=useState<Track|null>(null);
   const screen=useRef<HTMLElement>(null);
-  const [mode,setMode]=useState<'cinema'|'visualizer'|null>(null);
+  const [mode,setMode]=useState(false);
   const [video,setVideo]=useState(false);
   async function expand(view:'cinema'|'visualizer'){
-    setMode(view);
+    setMode(true);
     setVideo(view==='cinema');
     try {
       await screen.current!.requestFullscreen({navigationUI:'hide'});
     } catch {
       // Fixed viewport fallback on browsers without native fullscreen.
-      if(view==='visualizer' && yt) setVideo(true);
     }
   }
   function closeScreen(){
     if(document.fullscreenElement===screen.current) void document.exitFullscreen();
-    setMode(null);
+    setMode(false);
     setVideo(false);
   }
   useEffect(()=>{
@@ -128,7 +127,7 @@ export default function Experience({csrf = '', initialTab = 'youtube'}:Experienc
     });
     try{await capture.current.connect();if(mounted.current && capture.current.connected)setVisualOpen(true);}catch(error){if(mounted.current)setError(captureError(error, locale));}finally{if(mounted.current)setBusy(false);}
   }
-  return <main ref={screen} data-screen={mode} data-video={video}><header><a className="brand" href={tab === 'youtube' ? '/' + locale : '/'}><img className="brand-icon" src="/icon.svg#on-dark" width="38" height="38" alt=""/>baronize<span className="brand-dot"><Icon name="registered"/></span></a><span className="header-note">SOUND. VISION. YOU.</span><span className="online"><i/> {tab==='iptv'?'IPTV PRIVATA':t("YOUTUBE PUBBLICO", "YOUTUBE VISUALIZER")}</span></header>
+  return <main ref={screen} data-screen={mode ? 'visualizer' : undefined} data-video={video}><header><a className="brand" href={tab === 'youtube' ? '/' + locale : '/'}><img className="brand-icon" src="/icon.svg#on-dark" width="38" height="38" alt=""/>baronize<span className="brand-dot"><Icon name="registered"/></span></a><span className="header-note">SOUND. VISION. YOU.</span><span className="online"><i/> {tab==='iptv'?'IPTV PRIVATA':t("YOUTUBE PUBBLICO", "YOUTUBE VISUALIZER")}</span></header>
 
     {tab==='iptv'?<><section className="intro"><div><p className="eyebrow">02 / PRIVATE RESTREAM</p><h1>Sintonizzati.<br/><em>Il tuo nodo privato.</em></h1></div><p className="description">Scegli dalla playlist privata. Guarda più canali in contemporanea, distribuiti dal tuo server.</p></section><IptvPlayer csrf={csrf}/></>:<>
     <section className="visualizer-box" aria-label="Visualizer"><div className="visualizer-bar"><button className="visualizer-toggle" type="button" aria-expanded={visualOpen} aria-controls="visualizer-content" onClick={()=>setVisualOpen(open=>!open)}><span aria-hidden="true"><Icon name={visualOpen ? "minus" : "plus"}/></span> Visualizer</button><button className="visualizer-connect mobile-action" type="button" disabled={busy} onClick={()=>capturing?stopCapture():void connectAudio()}><MobileAction icon={busy ? 'pending' : capturing ? 'mute' : firefox ? 'info' : 'audio'}>{busy?t('Collegamento…', 'Connecting…'):capturing?t("Disconnetti audio", "Disconnect audio"):firefox?t("Info audio Firefox", "Firefox audio info"):t("Collega audio", "Connect audio")}</MobileAction></button></div><div id="visualizer-content" className="visualizer-body" hidden={!visualOpen && !mode}>

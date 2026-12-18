@@ -78,24 +78,23 @@ header + .visualizer-box{margin-top:28px}
 .vision button:disabled {opacity:.35;cursor:default}
 .vision button.primary,.vision .view-switch button[aria-pressed=true] {background:var(--lime,#d5fb75);color:#101408}
 .vision-head {justify-content:flex-end}
-.vision-head .track-title {flex:1}
-main[data-screen=cinema] .vision-head {
-  inset:0 0 auto;background:#0d0e10ed;gap:12px;
-  padding:max(8px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) 8px max(14px,env(safe-area-inset-left))
-}
+.vision-bottom .track-controls {grid-column:3;pointer-events:auto}
 @media(max-width:800px){
   .vision-bottom {grid-template-columns:minmax(0,1fr);justify-items:center;gap:5px}
   .vision-bottom .vision-dock {grid-column:1}
-  .vision-bottom .track-controls {justify-self:center}
+  .vision-bottom .track-controls {grid-column:1;justify-self:center}
   .track-title {max-width:100%;font-size:12px}
   .track-title:empty {display:none}
   main[data-screen] .vision-head span {display:none}
-  main[data-screen=cinema] .vision-head {justify-content:center;flex-wrap:wrap;gap:5px}
-  .vision-head .track-title,.vision-head img {display:none}
   .vision .track-controls button {width:34px;height:34px}
   .vision .view-switch button {padding:0 10px;height:34px}
 }
 @media(max-height:420px){
   .vision-bottom {bottom:max(4px,env(safe-area-inset-bottom))}
   .vision-bottom .track-title {display:none}
+}
+
+.vision button.visual-failure,.vision button.visual-failure:hover {
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:5;
+  background:#d5fb75;color:#111;height:auto;padding:14px 20px;max-width:90%;font-weight:600;
 }

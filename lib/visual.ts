@@ -1,4 +1,6 @@
+import { translucent } from './visual-color.ts';
 import { createAmbient } from './ambient.ts';
+import { extraScenes } from './extra-scenes.ts';
 const { sin, cos, PI, exp, min, max } = Math;
 const tau = PI * 2;
 const hueDrift = { degrees: 14, seconds: 36 };
@@ -18,7 +20,7 @@ function createWarpPalette(){
       const a=prism[(start+i)%prism.length],b=prism[(start+i+1)%prism.length];
       colors[i]=u===0?a:'#'+[1,3,5].map(k=>{
         const from=parseInt(a.slice(k,k+2),16),to=parseInt(b.slice(k,k+2),16);
-        return Math.round(from+(to-from)*blend).toString(16).padStart(2,'0');
+        return ('0'+Math.round(from+(to-from)*blend).toString(16)).slice(-2);
       }).join('');
     }
     if(u===1){
@@ -29,7 +31,8 @@ function createWarpPalette(){
   };
 }
 
-export const scenes = ['Prism EQ','Spectrum','Halo','Silk','Warp','Eclipse','Outrun','Medusa','Tesseract','Space Traveller','Nebula','Papillon','Tesla'];
+const originals = ['Prism EQ','Spectrum','Halo','Silk','Warp','Eclipse','Outrun','Medusa','Tesseract','Space Traveller','Nebula','Papillon','Tesla'];
+export const scenes = [...originals,...extraScenes.map(effect=>effect.name)];
 const palettes = [
   ['#51faff','#6384ff','#cc6bff','#ff658f'],
   ['#37ffba','#9cfe58','#ffcd48','#ff583b'],
@@ -45,22 +48,27 @@ const palettes = [
 ];
 
 export function animate(canvas: HTMLCanvasElement, index: number, signal: () => AnalyserNode | null,
-  playing: () => boolean, initialPause: boolean) {
+  playing: () => boolean, initialPause: boolean, onFailure: () => void = ()=>{}, tv=false) {
   let paused=initialPause;
   let hueTime=0;
   const ctx = canvas.getContext('2d')!;
+  if(!ctx) throw new Error('Canvas unavailable');
+  const pixels=[768*432,960*540,1280*720,1920*1080];
+  const density=[.25,.45,.7,1];
+  let quality=tv?2:3, slow=0, fast=0, stopped=false;
   const scene=index-2;
+  const extra=extraScenes[index-originals.length];
   const warpPalette=scene===2 ? createWarpPalette() : null;
   const levels=new Float32Array(1024), peaks=new Float32Array(1024);
   const fft=new Float32Array(1024);
   let top=0,bottom=0;
   const bins = new Uint8Array(1024);
   const ambient = createAmbient();
-  const haloMotion=scene===0 ? createHalo() : null;
+  const haloLight=scene===0 ? document.createElement("canvas") : null;
   const school=scene===5 ? createSchool() : null;
-  const nebula=scene===8 ? createNebula(canvas.clientWidth) : null;
-  const travel=scene===7 ? createTraveller() : null;
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const nebula=scene===8 ? createNebula(tv?min(960,canvas.clientWidth):canvas.clientWidth,()=>density[quality]) : null;
+  const travel=scene===7 ? createTraveller(()=>density[quality]) : null;
+  const reduced = typeof matchMedia==='undefined' ? null : matchMedia('(prefers-reduced-motion: reduce)');
   let w=0,h=0, frame=0, last=0, age=0, t=0, bass=0, mid=0, high=0, visible=true;
   const stars = Array.from({length:540}, (_,i)=>[i*2.39996,Math.random(),Math.random()]);
   function band(lo:number,hi:number, hz:number) {
@@ -70,12 +78,27 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
     return sum/(255*max(1,end-start));
   }
   function draw(now:number) {
+    if(stopped)return;
+    try{render(now);}catch{fail();}
+  }
+  function render(now:number) {
     frame=0;
     if(!visible || !w || !h) return;
-    const still=paused || reduced.matches;
+    const still=paused || !!reduced?.matches;
     const meter=signal();
     if(!still) frame=requestAnimationFrame(draw);
-    if(!still && now-last < (meter||playing()?15:32)) return;
+    const elapsed=now-last;
+    if(!still && elapsed < (tv?[48,39,32,15][quality]:meter||playing()?15:32)) return;
+    if(!still && last && !document.hidden){
+      slow=elapsed>(tv && quality>0?[100,80,60,30][quality]:125)?slow+1:0;
+      fast=elapsed<[57,54,38,20][quality]?fast+1:0;
+      if(slow>=8){
+        if(!tv || quality===0)return fail();
+        quality--;slow=fast=0;measure();
+      }else if(tv && quality<3 && fast>=300){
+        quality++;slow=fast=0;measure();
+      }
+    }
     const dt=min(.05,(now-last)/1000);
     const colors=warpPalette ? warpPalette(still?0:dt) : palettes[max(0,scene)];
     last=now;
@@ -94,13 +117,21 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
     }
     if(!still) t+=dt*(.42+bass*1.6)+intro*dt*3;
     // Shift the entire canvas at a steady pace, independent of the beat.
-    if(!still) hueTime=(hueTime+dt)%hueDrift.seconds;
-    const hue=warpPalette || school ? 0 : hueDrift.degrees*sin(tau*hueTime/hueDrift.seconds);
+    if(!still) hueTime+=dt;
+    const hue=warpPalette || school || scene===0 || scene===1 ? 0 : hueDrift.degrees*sin(tau*hueTime/hueDrift.seconds);
     canvas.style.filter=`hue-rotate(${hue.toFixed(2)}deg)`;
     ctx.setTransform(canvas.width/w,0,0,canvas.height/h,canvas.width/2,canvas.height/2);
     ctx.globalCompositeOperation='source-over';
     ctx.fillStyle='#04050b';ctx.fillRect(-w/2,-h/2,w,h);
     const safeW=max(1,w*.92), safeH=max(1,h-top-bottom);
+    if(extra){
+      ctx.save();
+      ctx.globalAlpha=1;
+      ctx.translate(0,(top-bottom)/2);
+      extra.draw(ctx,w,h,min(safeW,safeH)/2,t,bass,mid,high);
+      ctx.restore();
+      return;
+    }
     const r=scene===2 ? Math.hypot(w,h)*.69 : min(h,w)*.34;
     if(travel || nebula){
       ctx.save();
@@ -109,8 +140,16 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
       ctx.restore();
       return;
     }
+    if(haloLight){
+      ctx.save();
+      ctx.translate(0,(top-bottom)/2);
+      ctx.scale(1-.62*intro,1-.62*intro);
+      drawHalo(ctx,haloLight,safeW,safeH,t,bass,mid,high,hueTime);
+      ctx.restore();
+      return;
+    }
     const halo=ctx.createRadialGradient(0,0,0,sin(t*.31)*w*.09,cos(t*.42)*h*.06,max(w,h)*.69);
-    const glow=(alpha:number)=>colors[1]+alpha.toString(16);
+    const glow=(alpha:number)=>translucent(colors[1],alpha);
     halo.addColorStop(0,glow(0x10));halo.addColorStop(.45,glow(0x26));halo.addColorStop(1,'transparent');
     ctx.fillStyle=halo;ctx.fillRect(-w/2,-h/2,w,h);
     ctx.globalCompositeOperation='lighter';
@@ -119,12 +158,13 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
       drawMeter(ctx,scene===-2,safeW,safeH,t,dt,levels,peaks,fft,meter,intro);
       return;
     }
-    if(scene!==10) for(const [a,d,s] of stars) {
+    if(scene!==10) for(let i=0;i<stars.length*density[quality];i++) {
+      const [a,d,s]=stars[i];
       const depth=(d+t*(scene===2 ? .18 : .023))%1;
       const distance=depth*depth*Math.hypot(w,h)*.55+min(w,h)*.1;
       const size=(.35+s*1.45)*(1+high);
       ctx.fillStyle=colors[s>.5?0:2];ctx.globalAlpha=(.15+s*.65)*sin(depth*PI);
-      if(scene===0 || scene===1) ctx.globalAlpha*=.28;
+      if(scene===1) ctx.globalAlpha*=.28;
       ctx.fillRect(cos(a)*distance,sin(a)*distance,size,size);
     }
     const immersive=scene===2 || scene===4;
@@ -132,10 +172,9 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
       ctx.translate(0,(top-bottom)/2);
       ctx.scale(1-.62*intro,1-.62*intro);
     }
-    if(scene===0 || scene===1) {
+    if(scene===1) {
       ctx.save();
-      if(haloMotion) haloMotion(ctx,safeW,safeH,still?0:dt,t,bass,mid,high,colors,bins);
-      else drawSilk(ctx,safeW,safeH,t,bass,mid,high);
+      drawSilk(ctx,safeW,safeH,t,bass,mid,high,hueTime);
       ctx.restore();
       ctx.globalAlpha=1;
       return;
@@ -179,41 +218,65 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
     ctx.globalAlpha=1;
   }
   function refresh(){
+    if(stopped)return;
     cancelAnimationFrame(frame);
     frame=requestAnimationFrame(draw);
   }
-  const resize=new ResizeObserver(()=>{
+  const head=canvas.parentElement?.querySelector<HTMLElement>('.vision-head');
+  const controls=canvas.parentElement?.querySelector<HTMLElement>('.vision-bottom');
+  function measure(){
     w=canvas.clientWidth;h=canvas.clientHeight;
-    const head=canvas.parentElement?.querySelector<HTMLElement>('.vision-head');
-    const dock=canvas.parentElement?.querySelector<HTMLElement>('.vision-dock');
-    top=head ? head.offsetTop+head.offsetHeight+12 : 65;
-    bottom=dock ? h-dock.offsetTop+12 : 76;
-    const scale=min(devicePixelRatio,1.75,Math.sqrt(2400000/max(1,w*h)));
+    top=head ? head.offsetTop+head.offsetHeight+12 : tv?0:65;
+    bottom=controls ? h-controls.offsetTop+12 : tv?0:76;
+    const scale=min(window.devicePixelRatio||1,1.75,Math.sqrt((tv?pixels[quality]:2400000)/max(1,w*h)));
     canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);
-    refresh();
+  }
+  function resizeCanvas(){
+    if(stopped)return;
+    try{measure();refresh();}catch{fail();}
+  }
+  const resize=typeof ResizeObserver==='undefined'?null:new ResizeObserver(resizeCanvas);
+  const visibility=typeof IntersectionObserver==='undefined'?null:new IntersectionObserver(([entry])=>{
+    visible=entry.isIntersecting;refresh();
   });
-  const visibility=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;refresh();});
-  visibility.observe(canvas);resize.observe(canvas);
-  reduced.addEventListener('change',refresh);
+  function destroy(){
+    stopped=true;
+    cancelAnimationFrame(frame);
+    canvas.style.removeProperty('filter');
+    resize?.disconnect();
+    visibility?.disconnect();
+    window.removeEventListener('resize',resizeCanvas);
+    canvas.removeEventListener('contextlost',fail);
+    reduced?.removeEventListener?.('change',refresh);
+  }
+  function fail(){
+    if(stopped)return;
+    destroy();
+    onFailure();
+  }
+  try{
+    visibility?.observe(canvas);resize?.observe(canvas);
+    if(head) resize?.observe(head);
+    if(controls) resize?.observe(controls);
+    if(!resize)window.addEventListener('resize',resizeCanvas);
+    canvas.addEventListener('contextlost',fail);
+    reduced?.addEventListener?.('change',refresh);
+    resizeCanvas();
+  }catch{fail();}
   return {
+    resize:resizeCanvas,
     pause(value:boolean){
       paused=value;
       if(value) cancelAnimationFrame(frame);
       else refresh();
     },
-    destroy(){
-      cancelAnimationFrame(frame);
-      canvas.style.removeProperty('filter');
-      resize.disconnect();
-      visibility.disconnect();
-      reduced.removeEventListener('change',refresh);
-    }
+    destroy
   };
 }
 
 // Bake turbulent gas and foreground dust once. Their different angular speeds
 // let the dark lanes drift across the illuminated arms.
-function createNebula(width:number){
+function createNebula(width:number,density:()=>number){
   const grid=Float32Array.from({length:65536},()=>Math.random()-.5);
   function noise(x:number,y:number){
     const i=Math.floor(x),j=Math.floor(y);
@@ -287,11 +350,12 @@ function createNebula(width:number){
     function flare(x:number,y:number,r:number,color:string,power:number){
       const light=c.createRadialGradient(x,y,0,x,y,r);
       light.addColorStop(0,'#ffffff');light.addColorStop(.14,color);
-      light.addColorStop(1,color+'00');
+      light.addColorStop(1,translucent(color,0));
       c.globalAlpha=power;c.fillStyle=light;c.fillRect(x-r,y-r,2*r,2*r);
     }
     c.save();c.rotate(.14*sin(t*.48));
-    for(const {x,y,s,phase} of stars){
+    for(let i=0;i<stars.length*density();i++){
+      const {x,y,s,phase}=stars[i];
       const blink=.64+.32*sin(phase+t*(1+s*2));
       const size=(.6+s**5*1.65+high*.6)/unit;
       if(s>.98)flare(x,y,.012+.016*high,p[2],blink*.72);
@@ -307,7 +371,7 @@ function createNebula(width:number){
   };
 }
 
-function createTraveller(){
+function createTraveller(density:()=>number){
   const field=Array.from({length:1000},(_,i)=>{
     const a=i*2.399963;
     return {x:cos(a),y:sin(a),depth:Math.random(),size:Math.random()};
@@ -327,7 +391,7 @@ function createTraveller(){
     hue=(hue+dt*(4+speed*8))%360;
     const spread=36+speed*24;
     const trails=[-1,0,1,2].map(offset=>
-      `hsl(${hue+offset*spread} 100% ${offset===0?78:65}%)`);
+      `hsl(${hue+offset*spread},100%,${offset===0?78:65}%)`);
     trails.push(p[3]);
     c.globalCompositeOperation='lighter';
     const radius=min(w,h)*.56;
@@ -339,7 +403,7 @@ function createTraveller(){
     light.addColorStop(1,'transparent');
     c.fillStyle=light;c.fillRect(-radius,-radius,2*radius,2*radius);
     c.scale(w/2,h/2);
-    const count=w<600?500:field.length;
+    const count=(w<600?500:field.length)*density();
     c.lineCap='round';
     for(let i=0;i<count;i++){
       const {x,y,depth,size}=field[i];
@@ -361,134 +425,88 @@ function createTraveller(){
   };
 }
 
-function createHalo(){
-  const blades=72;
-  const levels=new Float32Array(blades);
-  let envelope=0, pulse=1, spin=0;
-  return (c:CanvasRenderingContext2D,w:number,h:number,dt:number,t:number,
-    bass:number,mid:number,high:number,p:string[],bins:Uint8Array)=>{
-    if(dt>0){
-      envelope+=(bass-envelope)*(1-exp(-dt*4));
-      if(bass>envelope+.085 && pulse>.65) pulse=0;
-      pulse=min(1,pulse+dt*1.35);
-      spin+=dt*(.16+.42*mid+.9*(1-pulse)**3);
-    }
-    const scale=min(w,h)*.49;
-    c.scale(scale,scale);
-    c.lineJoin='round';
-    const kick=(1-pulse)**3;
-    const eye=.236+.032*sin(t*1.3)-.045*bass-.05*kick;
+function drawHalo(c:CanvasRenderingContext2D,light:HTMLCanvasElement,w:number,h:number,t:number,
+  bass:number,mid:number,high:number,seconds:number) {
+  const radius=min(w,h)*(.362+.046*bass+.009*sin(t*1.6));
+  const phase=seconds*tau/120;
+  c.scale(radius,radius);
+  c.globalCompositeOperation='lighter';
 
-    const haze=c.createRadialGradient(0,0,eye*.55,0,0,1.05);
-    haze.addColorStop(0,'#09092700');haze.addColorStop(.28,'#456aff55');
-    haze.addColorStop(.62,'#902aff28');haze.addColorStop(1,'#ff328800');
-    c.fillStyle=haze;c.globalAlpha=.92;c.fillRect(-1.05,-1.05,2.1,2.1);
-    const spectrum=c.createLinearGradient(-.74,-.45,.74,.45);
-    p.forEach((color,i)=>spectrum.addColorStop(i/3,color));
-    function ring(r:number,width:number,alpha:number){
-      c.beginPath();c.arc(0,0,r,0,tau);c.lineWidth=width;c.globalAlpha=alpha;c.stroke();
+  // Feather the spectrum on both sides of the rim, keeping the centre dark.
+  const extent=1.65;
+  const size=min(1536,Math.ceil(min(w,h)*1.6));
+  if(light.width!==size || light.height!==size){
+    light.width=light.height=size;
+    const g=light.getContext('2d')!;
+    g.translate(size/2,size/2);
+    g.scale(size/(2*extent),size/(2*extent));
+    const bloom=g.createRadialGradient(0,0,0,0,0,extent);
+    for(let i=0;i<=128;i++){
+      const d=Math.abs(i*extent/128-1);
+      const alpha=.69*exp(-d*23)+.31*exp(-d*6);
+      bloom.addColorStop(i/128,`rgba(255,255,255,${alpha})`);
     }
-    c.strokeStyle=spectrum;
-    // Long exposure streaks travel out from the corona to the screen edges.
-    const reach=Math.hypot(w,h)/(2*scale);
-    for(let i=0;i<320;i++){
-      const u=(i*.41421356+t*.14+spin*.12)%1;
-      const a=i*2.39996+spin*.38+.15*u;
-      const r=.57+u*u*(reach-.57), len=.005+u*u*(.035+.15*high+.34*kick);
-      const x=cos(a),y=sin(a);
-      c.strokeStyle=p[i%4];c.globalAlpha=sin(PI*u)*(.16+.48*high+.25*kick);
-      c.lineWidth=(.55+i%3*.38)/scale;
-      c.beginPath();c.moveTo(r*x,r*y);c.lineTo((r+len)*x,(r+len)*y);c.stroke();
+    g.fillStyle=bloom;
+    g.fillRect(-extent,-extent,2*extent,2*extent);
+    g.globalCompositeOperation='source-in';
+    g.fillStyle=haloSpectrum(g,0);
+    g.fillRect(-extent,-extent,2*extent,2*extent);
+  }
+  c.save();
+  c.rotate(phase);
+  c.globalAlpha=.72+.28*bass;
+  c.drawImage(light,-extent,-extent,2*extent,2*extent);
+  c.restore();
+  c.strokeStyle=haloSpectrum(c,phase);
+
+  // Flowing strands converge into a single luminous edge.
+  const steps=360;
+  for(let j=0;j<20;j++){
+    const v=j/19;
+    c.beginPath();
+    for(let i=0;i<steps;i++){
+      const a=i*tau/steps;
+      const wave=sin(3*a-t*1.3+v*4)+.44*sin(7*a+t*1.7-v*6);
+      const veil=.5+.5*cos(2*a+t*.71+v*2);
+      const r=1+(.022+.048*mid)*wave*veil*sin(PI*v);
+      c.lineTo(r*cos(a),r*sin(a));
     }
-    // Interpolate the spectrum around a closed loop before weaving the strands.
-    for(let i=0;i<blades;i++){
-      const k=3+Math.floor(296*(.5-.5*cos(i*tau/blades))**2);
-      const energy=(bins[k-1]+2*bins[k]+bins[k+1])/1020;
-      levels[i]+=(energy-levels[i])*(1-exp(-dt*(energy>levels[i]?28:6)));
-    }
-    const detail=scale<220?3:5, count=blades*detail;
-    const strands=detail*8, twist=sin(t*.49);
-    c.save();c.rotate(spin);
-    for(let j=0;j<strands;j++){
-      const v=j*tau/strands;
-      c.beginPath();
-      for(let i=0;i<count;i++){
-        const a=i*tau/count,k=Math.floor(i/detail),f=i/detail-k;
-        const amp=levels[k]*(1-f)+levels[(k+1)%blades]*f;
-        const fold=3*a-t+.85*sin(2*a+t*.71)+twist*sin(4*a);
-        const phase=v+fold+.58*sin(6*a+t*1.2)+.55*mid*sin(9*a-v);
-        const z=sin(phase);
-        const r=.51+.075*bass+.095*kick+.09*cos(2*fold)
-          +(.158+.062*amp)*cos(phase)+.045*amp*sin(15*a+t);
-        const b=a+(.19+.11*twist)*z+.08*sin(v+t)+.1*kick*sin(3*a);
-        const perspective=1+.09*z;
-        const x=r*cos(b)*perspective,y=r*sin(b)*perspective;
-        if(i===0)c.moveTo(x,y);else c.lineTo(x,y);
-      }
-      c.closePath();
-      const edge=j%(strands/4)===0;
-      c.strokeStyle=p[Math.floor(j*4/strands)];
-      if(edge){
-        c.lineWidth=.046;c.globalAlpha=.065;c.stroke();
-        c.lineWidth=.016;c.globalAlpha=.21;c.stroke();
-        c.strokeStyle=spectrum;
-      }
-      c.lineWidth=edge ? .005:max(.002,.68/scale);
-      c.globalAlpha=edge ? .93:.22+.18*mid;c.stroke();
-    }
-    c.restore();
-    // A dark aperture occludes the folds. Recurring arcs spiral down its throat.
-    c.globalCompositeOperation='source-over';c.globalAlpha=1;
-    const core=c.createRadialGradient(0,0,0,0,0,eye);
-    core.addColorStop(0,'#01010a');core.addColorStop(.68,'#080620');core.addColorStop(1,'#362470');
-    c.fillStyle=core;c.beginPath();c.arc(0,0,eye,0,tau);c.fill();
-    c.globalCompositeOperation='lighter';
-    for(let i=0;i<48;i++){
-      const a=i*tau/48-spin*2;
-      c.strokeStyle=p[i%4];c.globalAlpha=.26+.28*high;c.lineWidth=.003;
-      c.beginPath();c.moveTo(eye*cos(a),eye*sin(a));
-      const d=eye*(.48+.12*cos(6*a+t*3));
-      c.quadraticCurveTo(eye*.76*cos(a+.35),eye*.76*sin(a+.35),d*cos(a+.46),d*sin(a+.46));c.stroke();
-    }
-    c.strokeStyle=spectrum;
-    ring(eye,.085,.09);ring(eye,.026,.29);
-    c.strokeStyle='#e3ffff';ring(eye,.006,.93);
-    for(let j=0;j<3;j++){
-      const u=min(1,pulse*1.4-j*.16);
-      if(u<=0 || u>=1)continue;
-      c.strokeStyle=p[j];const radius=eye+(.99-eye)*(1-(1-u)**2);
-      ring(radius,.035,.12*(1-u));ring(radius,.006,.9*(1-u));
-    }
-    c.save();c.rotate(-t*.21);
-    const phase=t*1.25+spin;
-    const rx=.88+.06*bass, ry=.18+.115*sin(t*.73);
-    c.strokeStyle=p[0];
-    c.beginPath();c.ellipse(0,0,rx,ry,0,0,tau);c.globalAlpha= .14;c.lineWidth=.0025;c.stroke();
-    for(let i=0;i<24;i++){
-      const a=phase-i*.035, f=1-i/24;
-      c.beginPath();c.ellipse(0,0,rx,ry,0,a-.036,a);
-      c.lineWidth=.012*f;c.globalAlpha=.72*f;c.stroke();
-    }
-    const x=rx*cos(phase),y=ry*sin(phase),r=.062+.042*high;
-    const light=c.createRadialGradient(x,y,0,x,y,r);
-    light.addColorStop(0,'#ffffff');light.addColorStop(.18,p[0]);light.addColorStop(1,p[0]+'00');
-    c.globalAlpha=1;c.fillStyle=light;c.fillRect(x-r,y-r,2*r,2*r);
-    c.fillStyle='#ffffff';c.beginPath();c.arc(x,y,.009+.006*high,0,tau);c.fill();
-    c.restore();
-  };
+    c.closePath();
+    c.lineWidth=max(.75/radius,.004);
+    c.globalAlpha=.19+.12*high;
+    c.stroke();
+  }
+  c.beginPath();
+  c.arc(0,0,1,0,tau);
+  c.globalAlpha=1;
+  c.lineWidth=max(1.6/radius,.014);
+  c.stroke();
+  c.strokeStyle='white';
+  c.globalAlpha=.65+.35*high;
+  c.lineWidth=max(.8/radius,.005);
+  c.stroke();
+}
+
+function haloSpectrum(c:CanvasRenderingContext2D,phase:number){
+  const spectrum=typeof c.createConicGradient==='function'
+    ? c.createConicGradient(phase,0,0)
+    : c.createLinearGradient(-cos(phase),-sin(phase),cos(phase),sin(phase));
+  for(let i=0;i<=24;i++) spectrum.addColorStop(i/24,`hsl(${i*15+185},100%,54%)`);
+  return spectrum;
 }
 
 function drawSilk(c:CanvasRenderingContext2D,w:number,h:number,t:number,
-  bass:number,mid:number,high:number) {
+  bass:number,mid:number,high:number,colorSeconds:number) {
   const x=w*.5, y=h*(.293+.046*bass), time=t*.38;
-  const hue=185+42*sin(t*.097)+26*sin(t*.169);
+  const hue=185+360*(colorSeconds%120)/120;
   const threads=min(264,max(108,Math.ceil(h*.4)));
   for(let layer=0;layer<2;layer++){
     const a=time+layer*2.7, sign=layer?-1:1;
-    const tint=hue+layer*(64+16*cos(t*.18));
+    const tint=hue+layer*48;
     const ink=c.createLinearGradient(-x,0,x,0);
-    for(const f of [0,.12,.36,.62,.88,1]){
-      const angle=tint+sign*38*sin(f*4+time*.61);
+    for(let stop=0;stop<=16;stop++){
+      const f=stop/16;
+      const angle=tint+420*(f-.5);
       ink.addColorStop(f,`hsla(${angle},92%,60%,${min(1,f*7,(1-f)*7)})`);
     }
     c.strokeStyle=ink;
@@ -609,7 +627,7 @@ function drawScene(c:CanvasRenderingContext2D,scene:number,w:number,h:number,t:n
   }
   function glow(x:number,y:number,r:number,color:string,opacity:number) {
     const light=c.createRadialGradient(x,y,0,x,y,r);
-    light.addColorStop(0,color);light.addColorStop(1,color+'00');
+    light.addColorStop(0,color);light.addColorStop(1,translucent(color,0));
     c.fillStyle=light;c.globalAlpha=opacity;c.fillRect(x-r,y-r,2*r,2*r);
   }
   if(scene===3) {
@@ -619,10 +637,10 @@ function drawScene(c:CanvasRenderingContext2D,scene:number,w:number,h:number,t:n
     glow(0,0,2.4,p[1],.17+.16*bass);
     const corona=c.createRadialGradient(0,0,sun,0,0,1.68);
     corona.addColorStop(0,'#fffada');
-    corona.addColorStop(.025,'#ffb454bb');
-    corona.addColorStop(.12,'#ff642554');
-    corona.addColorStop(.42,'#ed401115');
-    corona.addColorStop(1,'#ff521000');
+    corona.addColorStop(.025,translucent('#ffb454',0xbb));
+    corona.addColorStop(.12,translucent('#ff6425',0x54));
+    corona.addColorStop(.42,translucent('#ed4011',0x15));
+    corona.addColorStop(1,translucent('#ff5210',0x00));
     c.fillStyle=corona;c.globalAlpha=.84;c.fillRect(-1.68,-1.68,3.36,3.36);
     // Group fine strands into broad, slowly curling coronal streamers.
     for(let i=0;i<640;i++){
@@ -661,23 +679,23 @@ function drawScene(c:CanvasRenderingContext2D,scene:number,w:number,h:number,t:n
     const dusk=.7*sin(t*.17)+.3*sin(t*.073);
     const neon=sin(t*.132);
     const sky=c.createLinearGradient(0,-1,0,1);
-    sky.addColorStop(0,`hsl(${256+17*dusk} 70% 21%)`);
-    sky.addColorStop(.46,`hsl(${320+24*dusk} 77% 36%)`);
-    sky.addColorStop(.58,`hsl(${9+16*dusk} 100% 61%)`);
+    sky.addColorStop(0,`hsl(${256+17*dusk},70%,21%)`);
+    sky.addColorStop(.46,`hsl(${320+24*dusk},77%,36%)`);
+    sky.addColorStop(.58,`hsl(${9+16*dusk},100%,61%)`);
     sky.addColorStop(.62,'#441261');
     sky.addColorStop(1,'#0b133e');
     c.fillStyle=sky;c.globalAlpha=.58;c.fillRect(-w/2,-1,w,2);
     glow(0,-.3,1.28,p[2],.55);
     const sunset=c.createLinearGradient(0,-1,0,horizon);
-    sunset.addColorStop(0,`hsl(${49+8*dusk} 100% 72%)`);
-    sunset.addColorStop(1,`hsl(${333+20*dusk} 100% 54%)`);
+    sunset.addColorStop(0,`hsl(${49+8*dusk},100%,72%)`);
+    sunset.addColorStop(1,`hsl(${333+20*dusk},100%,54%)`);
     c.fillStyle=sunset;c.globalAlpha=1;
     for(let i=0;i<24;i++){
       const y=(i+.5)/12-1, x=sun*Math.sqrt(1-y*y);
       c.fillRect(-x,horizon-sun*2+i*sun/12,2*x,sun/12*(1.02-.65*(i/24)**2));
     }
-    const cyan=`hsl(${184+13*neon} 100% 66%)`;
-    const pink=`hsl(${323+19*neon} 100% 64%)`;
+    const cyan=`hsl(${184+13*neon},100%,66%)`;
+    const pink=`hsl(${323+19*neon},100%,64%)`;
     for(let j=0;j<40;j++){
       const z=((j+t*4)%40)/37;
       c.beginPath();
@@ -688,7 +706,7 @@ function drawScene(c:CanvasRenderingContext2D,scene:number,w:number,h:number,t:n
       }
       c.strokeStyle=j%3===0?cyan:pink;stroke(.34+.38*z,.006+z*.007);
     }
-    c.strokeStyle=`hsl(${241+18*neon} 100% 65%)`;
+    c.strokeStyle=`hsl(${241+18*neon},100%,65%)`;
     for(let i=-14;i<=14;i++){
       c.beginPath();c.moveTo(0,horizon);c.lineTo(i*w/26,h*.5);stroke(.46);
     }
@@ -699,7 +717,7 @@ function drawScene(c:CanvasRenderingContext2D,scene:number,w:number,h:number,t:n
     const iridescence=c.createLinearGradient(0,-.66,0,1.3);
     for(let i=0;i<=6;i++){
       const tone=hue+i*28+24*sin(-i*.94);
-      iridescence.addColorStop(i/6,`hsl(${tone} 100% ${60+10*cos(i)}%)`);
+      iridescence.addColorStop(i/6,`hsl(${tone},100%,${60+10*cos(i)}%)`);
     }
     glow(0,-.17,.82,p[1],.24);
     for(let j=0;j<64;j++){
@@ -959,7 +977,7 @@ function drawScene(c:CanvasRenderingContext2D,scene:number,w:number,h:number,t:n
     c.restore();
     // Reflections on the near side of the glass.
     const sheen=c.createRadialGradient(-.36,-.59,0,-.36,-.59,.48);
-    sheen.addColorStop(0,'#b2ddff48');sheen.addColorStop(1,'#829fff00');
+    sheen.addColorStop(0,translucent('#b2ddff',0x48));sheen.addColorStop(1,translucent('#829fff',0x00));
     c.globalAlpha=.68;c.fillStyle=sheen;
     c.beginPath();c.ellipse(-.35,-.61,.39,.115,-.54,0,tau);c.fill();
     c.strokeStyle=p[0];c.beginPath();c.arc(0,0,.945,.52,1.26);stroke(.28,.009);
@@ -996,14 +1014,14 @@ function drawMeter(c:CanvasRenderingContext2D,eq:boolean,w:number,h:number,t:num
   for(const f of (w<480?[20,100,1000,20000]:[20,50,100,200,500,1000,2000,5000,10000,20000])){
     const x=xAt(f);
     c.fillStyle='#9daec6';c.fillText(f>=1000?f/1000+'k':String(f),x,base+16);
-    if(!eq){c.fillStyle='#adcbff22';c.fillRect(x,base-height,1,height);}
+    if(!eq){c.fillStyle=translucent('#adcbff',0x22);c.fillRect(x,base-height,1,height);}
   }
   if(!eq){
     c.textAlign='right';
     for(let d=0;d<=96;d+=height<180?24:12){
       const y=base-height*(1-d/96);
       c.fillStyle='#a5b4ce';c.fillText(d===0?'0 dB':'-'+d,left-6,y);
-      c.fillStyle='#adcbff22';c.fillRect(left,y,width,1);
+      c.fillStyle=translucent('#adcbff',0x22);c.fillRect(left,y,width,1);
     }
     c.textAlign='left';c.fillStyle='#a5b4ce';c.fillText('Hz',left-24,base+16);
   }
@@ -1045,13 +1063,13 @@ function drawMeter(c:CanvasRenderingContext2D,eq:boolean,w:number,h:number,t:num
       for(let i=0;i<n;i++) c.lineTo(left+(i+.5)*step,yAt(data[i]));
     };
     c.lineJoin='round';
-    trace(peaks);c.strokeStyle='#cbeaff88';c.lineWidth=1;c.stroke();
+    trace(peaks);c.strokeStyle=translucent('#cbeaff',0x88);c.lineWidth=1;c.stroke();
     trace(levels);c.strokeStyle=rainbow;c.lineWidth=2;c.stroke();
     c.globalAlpha=.15;c.lineWidth=7;c.stroke();
     c.lineTo(right,base);c.lineTo(left,base);c.closePath();
     c.globalAlpha=.37;c.fillStyle=rainbow;c.fill();
     const shade=c.createLinearGradient(0,base-height,0,base);
-    shade.addColorStop(0,'#04050b00');shade.addColorStop(1,'#04050bde');
+    shade.addColorStop(0,translucent('#04050b',0x00));shade.addColorStop(1,translucent('#04050b',0xde));
     c.globalAlpha=1;c.fillStyle=shade;c.fill();
   }
   c.restore();
