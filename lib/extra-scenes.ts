@@ -114,6 +114,23 @@ const caldera:Effect=(c,w,h,r,t,b,m,a)=>{
     light(c,r*(.42*u*u+.25*u*sin(37*i+t*.28)),-r*u*1.72,
       r*(.19+.44*u),u<.42?'#ac4117':'#665258');
   }
+  // Fine embers ride the same rolling updraft as the glowing vapour.
+  for(let i=0;i<196;i++){
+    const u=(i*.618034+t*(.112+.032*sin(i*17)))%1;
+    const curl=sin(9*u-t*1.25);
+    const drift=.19*u*u+.105*u*curl;
+    const spread=.085+u*(.24+.06*cos(13*u-t*1.6));
+    const x=r*(drift+spread*(sin(i*71+t*.47)+.4*cos(i*23-8*u)));
+    const y=-r*(.06+1.39*u);
+    const fade=sin(PI*u)*(1-u);
+    if(i%7===0){
+      c.globalAlpha=fade*(.31+.12*b);
+      light(c,x,y,r*(.105+.25*u),'#ed450d');
+    }
+    c.globalAlpha=fade*(.95+.38*sin(i*31+t*3.2)+.24*a);
+    c.fillStyle=i%4===0?'#ffe6a1':i%3===0?'#ff641c':'#ffb548';
+    dot(c,x,y,max(.48,r*(.0034+.0019*cos(i*13))*(1-.5*u)));
+  }
   c.globalAlpha=1;
   c.globalCompositeOperation='source-over';
   c.save();

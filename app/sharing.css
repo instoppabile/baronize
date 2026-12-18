@@ -143,7 +143,7 @@
 }
 
 .recent-embeds ol, .song-search ul { grid-auto-rows: 1fr; }
-.recent-embeds iframe { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; }
+
 .song-search li > div:first-child { min-width: 0; }
 .song-search li strong {
   display: -webkit-box;
@@ -165,3 +165,19 @@
   .site-footer .support-link { order: -1; width: 100%; }
   .site-footer .project-links > a { justify-content: center; }
 }
+.history-card { position: relative; }
+.history-card > img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+.history-card .recent-card-bottom { padding: 6px 10px 6px 14px; gap: 4px; }
+.history-card time { margin-right: auto; min-width: 0; }
+.history-card .recent-card-bottom button {
+  justify-content: center;
+  flex: 0 0 44px;
+  min-height: 44px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.history-card .history-play { position: static; }
+.history-play::after { content: ""; position: absolute; inset: 0; }
+.history-play:focus-visible::after { box-shadow: inset 0 0 0 2px currentColor; }
+.history-card .copy-link-button { position: relative; z-index: 1; }
+.history-card .recent-card-bottom button:hover { background: #303724; }

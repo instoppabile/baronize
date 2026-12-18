@@ -52,7 +52,7 @@ header + .visualizer-box{margin-top:28px}
 .recent-embeds>p:not(.eyebrow){color:var(--muted);font-size:13px}
 .recent-embeds ol{list-style:none;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
 .recent-embeds li{min-width:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#15171a}
-.recent-embeds iframe{display:block;width:100%;aspect-ratio:16/9;border:0;background:#08090b}
+
 .recent-embeds button{margin:12px;border:1px solid #485338;border-radius:6px;background:#242c1a;color:var(--lime);padding:10px 14px;font:inherit;font-size:12px}
 @media(max-width:950px){.recent-embeds ol{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.recent-embeds ol{grid-template-columns:minmax(0,1fr)}}

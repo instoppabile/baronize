@@ -37,14 +37,14 @@ const originals = ['Prism EQ','Spectrum','Halo','Silk','Warp','Eclipse','Outrun'
 // Keep renderer IDs stable when rearranging the shared web and TV picker.
 const rendererNames = [...originals,...extraScenes.map(effect=>effect.name)];
 export const scenes = [
-  'Prism EQ','Spectrum','Monolith',
-  'Silk','Chiffon','Platinum','Aurora',
-  'Dunes','Caldera','Outrun',
-  'Warp','Space Traveller','Nebula','Eclipse','Orrery',
-  'Halo','Cathedral','Mosaic','Chrysalis',
-  'Papillon','Murmuration','Medusa','Opal','Drops',
-  'Tesla','Helix','Tesseract',
-  'Parallax','Roulette','Phantom Trot'
+  'Prism EQ','Spectrum','Monolith','Cascade',
+  'Silk','Chiffon','Platinum','Aurora','Fibre',
+  'Dunes','Caldera','Outrun','Fjord',
+  'Warp','Space Traveller','Nebula','Eclipse','Orrery','Comet','Pulsar',
+  'Halo','Cathedral','Mosaic','Chrysalis','Lace',
+  'Papillon','Murmuration','Medusa','Opal','Drops','Kelp',
+  'Tesla','Helix','Tesseract','Knot',
+  'Parallax','Roulette','Phantom Trot','Moiré','Vortex'
 ];
 const rendererIds = scenes.map(name=>rendererNames.indexOf(name));
 if(rendererNames.length!==scenes.length || rendererNames.some(name=>scenes.indexOf(name)<0)){

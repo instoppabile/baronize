@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {animate,scenes} from '../lib/visual.ts';
 import {kineticScenes} from '../lib/kinetic-scenes.ts';
 
-test('kinetic scenes render and each illusion redraws once on pause',()=>{
+test('kinetic scenes render and Phantom Trot freezes its actual frame on pause',()=>{
   let next:FrameRequestCallback|undefined;
   const calls:string[]=[];
   const brush=new Proxy({},{
@@ -17,7 +17,7 @@ test('kinetic scenes render and each illusion redraws once on pause',()=>{
     clientWidth:960,clientHeight:540,style:{removeProperty(){}},getContext:()=>brush
   }) as unknown as HTMLCanvasElement;
   const globals={
-    window:new EventTarget(),document:{hidden:false},
+    window:new EventTarget(),document:{hidden:false,createElement:()=>({getContext:()=>({fillRect(){}})})},
     requestAnimationFrame:(cb:FrameRequestCallback)=>{next=cb;return 1;},
     cancelAnimationFrame:()=>{next=undefined;}
   };
@@ -29,7 +29,11 @@ test('kinetic scenes render and each illusion redraws once on pause',()=>{
       const moving=run(100);
       assert.ok(moving.length>10);
       engine.pause(true);
-      if(scene.illusion){
+      if(scene.name==='Phantom Trot'){
+        assert.equal(next,undefined);
+        engine.pause(false);
+        assert.notDeepEqual(run(180),moving);
+      }else if(scene.illusion){
         const resting=run(140);
         assert.notDeepEqual(resting,moving);
         assert.equal(next,undefined);

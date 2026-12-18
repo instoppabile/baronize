@@ -1,5 +1,6 @@
 'use client';
 import { useLanguage } from './LocaleProvider';
+import CopyLinkButton from './CopyLinkButton';
 import MobileAction from './MobileAction';
 import { useEffect, useState } from 'react';
 import { youtubeSource, type YouTubeSource } from '../lib/youtube.ts';
@@ -82,9 +83,22 @@ function VideoShelf({ id, title, description, emptyTitle, data, pageSize, busy =
     {error && <p role="alert">{error}</p>}
     {data.items.length ? <ol>{data.items.map((entry,index)=>{
       const source=youtubeSource(entry.link);if(!source)return null;
-      return <li key={entry.link+entry.addedAt}>
-        <iframe loading="lazy" src={'https://www.youtube-nocookie.com/embed/'+source.videoId+'?autoplay=0&playsinline=1'} title={title+' - video '+((data.page-1)*pageSize+index+1)} allow="encrypted-media; picture-in-picture; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin"/>
-        <div className="recent-card-bottom"><time dateTime={entry.addedAt}>{new Date(entry.addedAt).toLocaleString(locale === 'it' ? 'it-IT' : 'en-US')}</time><button className="mobile-action" type="button" onClick={()=>onSelect(source)}><MobileAction icon="play">{t("Riapri nel player", "Open in the player")}</MobileAction></button></div>
+      const number = (data.page - 1) * pageSize + index + 1;
+      const playLabel = t("Riapri nel player", "Open in the player");
+      return <li className="history-card" key={entry.link+entry.addedAt}>
+        <img loading="lazy" src={'https://i.ytimg.com/vi/'+source.videoId+'/mqdefault.jpg'}
+          alt="" referrerPolicy="no-referrer" onError={event => { event.currentTarget.style.visibility = 'hidden'; }}/>
+        <div className="recent-card-bottom">
+          <time dateTime={entry.addedAt}>{new Date(entry.addedAt).toLocaleString(locale === 'it' ? 'it-IT' : 'en-US')}</time>
+          <button className="history-play" type="button" onClick={()=>onSelect(source)}
+            title={playLabel} aria-label={playLabel+' · '+title+' '+number}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M6 4v16l14-8z"/>
+            </svg>
+          </button>
+          <CopyLinkButton value={'https://www.youtube.com/watch?v='+source.videoId}
+            label={t("Copia link YouTube", "Copy YouTube link")+' · '+title+' '+number}/>
+        </div>
       </li>;
     })}</ol> : !busy && !error && <div className="recent-empty"><div><h3>{emptyTitle}</h3><p>{t("Aggiungi un video da link o dalla ricerca.", "Add a video from a link or search.")}</p></div></div>}
     {data.pages > 1 && <div className="recent-pagination" role="navigation" aria-labelledby={id}><button className="mobile-action" type="button" disabled={busy || data.page<=1} onClick={()=>onPageChange(data.page-1)}><MobileAction icon="previous">{t("Precedente", "Previous")}</MobileAction></button><span role="status">{t(`Pagina ${data.page} di ${data.pages}`, `Page ${data.page} of ${data.pages}`)}</span><button className="mobile-action" type="button" disabled={busy || data.page>=data.pages} onClick={()=>onPageChange(data.page+1)}><MobileAction icon="next">{t("Successiva", "Next")}</MobileAction></button></div>}

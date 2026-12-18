@@ -258,6 +258,22 @@ var caldera = function (c, w, h, r, t, b, m, a) {
         c.globalAlpha = .23 * sin(PI * u);
         light(c, r * (.42 * u * u + .25 * u * sin(37 * i + t * .28)), -r * u * 1.72, r * (.19 + .44 * u), u < .42 ? '#ac4117' : '#665258');
     }
+    for (var i = 0; i < 196; i++) {
+        var u = (i * .618034 + t * (.112 + .032 * sin(i * 17))) % 1;
+        var curl = sin(9 * u - t * 1.25);
+        var drift = .19 * u * u + .105 * u * curl;
+        var spread = .085 + u * (.24 + .06 * cos(13 * u - t * 1.6));
+        var x = r * (drift + spread * (sin(i * 71 + t * .47) + .4 * cos(i * 23 - 8 * u)));
+        var y = -r * (.06 + 1.39 * u);
+        var fade = sin(PI * u) * (1 - u);
+        if (i % 7 === 0) {
+            c.globalAlpha = fade * (.31 + .12 * b);
+            light(c, x, y, r * (.105 + .25 * u), '#ed450d');
+        }
+        c.globalAlpha = fade * (.95 + .38 * sin(i * 31 + t * 3.2) + .24 * a);
+        c.fillStyle = i % 4 === 0 ? '#ffe6a1' : i % 3 === 0 ? '#ff641c' : '#ffb548';
+        dot(c, x, y, max(.48, r * (.0034 + .0019 * cos(i * 13)) * (1 - .5 * u)));
+    }
     c.globalAlpha = 1;
     c.globalCompositeOperation = 'source-over';
     c.save();
@@ -659,35 +675,54 @@ function bloom(c, x, y, r, h, power) {
     c.fillStyle = g;
     c.fillRect(x - r, y - r, r * 2, r * 2);
 }
-var phantom = function (c, w, h, r, t, b, m, a, s, still) {
-    var scale = min(w / 310, r / 100), hue = 32 + s * 2;
-    bloom(c, 0, 0, r * 1.6, hue - 34, .21);
-    c.scale(scale, scale);
-    var phase = s * 6.4 + t * 1.6, bob = 2 * cos(2 * phase);
-    var field = function (inside) {
-        var g = c.createLinearGradient(-130, -70, 120, 65);
-        g.addColorStop(0, ink(hue - 48, inside ? 70 : 40));
-        g.addColorStop(.52, ink(hue, inside ? 88 : 56));
-        g.addColorStop(1, ink(hue + 20, inside ? 65 : 35));
-        c.strokeStyle = g;
-        c.lineWidth = inside ? 2.45 : 1.15;
-        c.globalAlpha = inside ? 1 : .43;
-        c.beginPath();
-        var span = w / scale / 2, height = h / scale;
-        for (var x = -span - height * .25 + (s * 34 % 5) * (inside ? 1 : -1); x < span + height * .25 + 6; x += 5) {
-            c.moveTo(x - height * .24, height);
-            c.lineTo(x + height * .24, -height);
+function engraving(seed) {
+    var tile = document.createElement('canvas');
+    tile.width = 960;
+    tile.height = 720;
+    var g = tile.getContext('2d');
+    var random = function () { seed = seed * 16807 % 2147483647; return seed / 2147483647; };
+    g.fillStyle = '#070916';
+    g.fillRect(0, 0, tile.width, tile.height);
+    for (var y = 0; y < tile.height; y += 6) {
+        g.fillStyle = '#454451';
+        g.fillRect(0, y, tile.width, 3);
+        for (var x = -15; x < tile.width;) {
+            var width = 3 + Math.floor(random() * 8);
+            g.fillStyle = random() < .5 ? '#fffaf3' : '#aaa8b3';
+            g.fillRect(x, y, width, 3);
+            x += width + 3 + Math.floor(random() * 7);
         }
-        c.stroke();
+    }
+    return tile;
+}
+var strips;
+var phantom = function (c, w, h, r, t, b, m, a, s) {
+    if (!strips)
+        strips = [engraving(137), engraving(7919)];
+    var scale = min(w / 310, r / 100);
+    var phase = s * 5.65 + t * .19 + .22 * sin(s * .87);
+    var bob = -2.6 * cos(2 * phase + .54), nod = 2.2 * sin(2 * phase - .4);
+    var reach = 1.6 * cos(2 * phase - .7);
+    var travel = s * 34 + t * 5;
+    c.scale(scale, scale);
+    var field = function (tile, offset) {
+        c.save();
+        c.translate(offset % 320, 0);
+        c.scale(1 / 3, max(1 / 3, .38 / scale));
+        c.fillStyle = c.createPattern(tile, 'repeat');
+        var span = w * 1.5 / scale + 970, height = h * 3 / scale;
+        c.fillRect(-span, -height, 2 * span, 2 * height);
+        c.restore();
     };
-    field(false);
-    if (still)
-        return;
+    field(strips[0], -travel);
+    c.save();
     c.translate(0, bob);
     c.beginPath();
     c.moveTo(-83, -12);
     c.bezierCurveTo(-78, -69, -24, -23, 18, -41);
-    c.bezierCurveTo(41, -46, 46, -84, 84, -68);
+    c.save();
+    c.translate(reach, nod);
+    c.bezierCurveTo(41, -46, 50, -84, 84, -68);
     c.lineTo(91, -81);
     c.lineTo(92, -68);
     c.lineTo(100, -76);
@@ -696,50 +731,72 @@ var phantom = function (c, w, h, r, t, b, m, a, s, still) {
     c.quadraticCurveTo(122, -20, 110, -22);
     c.lineTo(89, -36);
     c.quadraticCurveTo(73, -32, 76, -47);
-    c.bezierCurveTo(65, -40, 69, -4, 45, 5);
+    c.restore();
+    c.bezierCurveTo(65, -40 + nod, 69, -4, 45, 5);
     c.bezierCurveTo(6, 23, -23, 3, -50, 5);
     c.quadraticCurveTo(-78, 12, -83, -12);
     c.closePath();
     for (var i = 0; i < 9; i++) {
-        var y = -32 + i * 2.4, wave = sin(phase + i * .31) * 7;
-        c.moveTo(-71, y);
-        c.bezierCurveTo(-96, y - 29, -118, y + 32 + wave, -144 + i * 2, y + 12 + wave);
-        c.bezierCurveTo(-114, y + 40 + wave, -94, y - 18, -71, y + 6);
+        var y = -32 + i * 2.1, wave = sin(phase - i * .19) * 6 + 3 * sin(2 * phase - i * .4);
+        var root = 3 * sin(phase + .6), tip = wave + 10 * sin(phase - 1.6) + 8;
+        c.moveTo(-71, y + 6);
+        c.bezierCurveTo(-94, y - 14 + root, -114, y + 38 + wave, -144 + i * 2, y + 12 + tip);
+        c.bezierCurveTo(-114, y + 29 + wave, -96, y - 22 + root, -71, y);
         c.closePath();
-        c.moveTo(81 - i * 4, -65 + i * 2);
-        c.quadraticCurveTo(56 - i * 4, -81 + i * 3, 35 - i * 4, -60 + i * 3 + wave * .4);
+        c.moveTo(81 - i * 4 + reach, -65 + i * 2 + nod);
         c.lineTo(72 - i * 4, -53 + i * 2);
+        c.lineTo(35 - i * 4, -60 + i * 3 + wave * .4);
+        c.quadraticCurveTo(56 - i * 4, -81 + i * 3, 81 - i * 4 + reach, -65 + i * 2 + nod);
         c.closePath();
     }
     for (var _i = 0, _a = [true, false]; _i < _a.length; _i++) {
         var front = _a[_i];
         for (var _b = 0, _c = [0, 1]; _b < _c.length; _b++) {
             var side = _c[_b];
-            var p = phase + side * PI + (front ? 0 : PI), lift = max(0, sin(p));
-            var x = front ? 39 : -60, foot = x - 35 * cos(p), y = 73 - bob - 30 * lift;
-            var knee = x - 17 * cos(p) + (front ? 14 + 17 * lift : -15), ky = 33 - 17 * lift;
-            c.moveTo(x - 13, -15);
-            c.lineTo(x + 13, -15);
-            c.quadraticCurveTo(x + 12, 9, knee + 4, ky);
-            c.lineTo(foot + 2, y - 9);
-            c.lineTo(foot + 9, y);
+            var u = (phase / tau + .5 * (side + (front ? 0 : 1))) % 1;
+            var stance = .41, swing = max(0, (u - stance) / (1 - stance));
+            var lift = Math.pow(sin(PI * swing), 2);
+            var stride = 1 + 2 * (swing * swing * (3 - 2 * swing) - u) / stance;
+            var x = front ? 40 : -59;
+            var foot = x + stride * 24 - (front ? 9 : 4) * lift;
+            var y = 73 - bob - (front ? 29 : 22) * lift;
+            var joint = x + .48 * (foot - x) + (front ? 4 + 21 * lift : -12 + 6 * lift);
+            var jy = 32 - (front ? 19 : 13) * lift - .35 * bob;
+            var ankle = foot - 2 - 5 * lift, ay = y - 10 + 3 * lift;
+            var dx = ankle - joint, dy = ay - jy, length = sqrt(dx * dx + dy * dy);
+            var nx = dy / length, ny = -dx / length;
+            var elbow = x + (front ? -4 : 7) + .21 * (foot - x);
+            c.moveTo(x - 15, -16);
+            c.lineTo(x + 14, -16);
+            c.quadraticCurveTo(x + 15, 0, elbow + 8, 9);
+            c.lineTo(joint + 4, jy - 3);
+            c.quadraticCurveTo(joint + 6, jy, joint + 4 * nx, jy + 4 * ny);
+            c.lineTo(ankle + 3 * nx, ay + 3 * ny);
+            c.lineTo(ankle + 4, ay - 1);
+            c.lineTo(foot + 5, y - 6);
+            c.lineTo(foot + 9, y - 4 * lift);
             c.lineTo(foot - 3, y);
-            c.lineTo(foot - 4, y - 8);
-            c.lineTo(knee - 5, ky + 2);
-            c.quadraticCurveTo(x - 16, 9, x - 13, -15);
+            c.lineTo(ankle - 3, ay + 2);
+            c.lineTo(ankle - 3 * nx, ay - 3 * ny);
+            c.lineTo(joint - 4 * nx, jy - 4 * ny);
+            c.quadraticCurveTo(joint - 6, jy, joint - 4, jy - 3);
+            c.lineTo(elbow - 8, 10);
+            c.quadraticCurveTo(x - 16, 3, x - 15, -16);
             c.closePath();
         }
     }
     c.clip();
     c.translate(0, -bob);
-    c.globalAlpha = 1;
-    c.fillStyle = '#100914';
-    c.fillRect(-160, -110, 320, 220);
-    field(true);
+    field(strips[1], travel);
+    c.restore();
+    c.globalCompositeOperation = 'multiply';
+    c.fillStyle = ink(36 + s * 2, 74);
+    c.fillRect(-w / scale, -h / scale, 2 * w / scale, 2 * h / scale);
+    c.globalCompositeOperation = 'source-over';
 };
 var roulette = function (c, w, h, r, t, b, m, a, s, still) {
     var R = r * .87, p = s + t * .5;
-    bloom(c, 0, 0, r, 218);
+    bloom(c, 0, 0, r, 218 + s * 3);
     for (var i = 0; i < 24; i++) {
         var q = i * PI / 24, x = R * cos(q), y = R * sin(q);
         c.strokeStyle = ink(192 + s * 3 + i * 3, 65, still ? .5 : .13);
@@ -841,7 +898,7 @@ var orrery = function (c, w, h, r, t, b, m, a, s) {
         pearl(c, x, y, r * (.016 + .014 * (i % 3)));
     }
     bloom(c, 0, 0, r * .42, hue, .82);
-    c.fillStyle = '#fffade';
+    c.fillStyle = ink(hue, 94);
     pearl(c, 0, 0, r * (.085 + .04 * b));
 };
 var opal = function (c, w, h, r, t, b, m, a, s) {
@@ -867,7 +924,7 @@ var monolith = function (c, w, h, r, t, b, m, a, s) {
         var g = c.createLinearGradient(0, -y, 0, y);
         g.addColorStop(0, ink(hue + u * 85, 86));
         g.addColorStop(.07, ink(hue + u * 85, 55));
-        g.addColorStop(.53, '#08091c');
+        g.addColorStop(.53, ink(hue + 20, 6));
         g.addColorStop(1, ink(hue + u * 85, 36));
         c.fillStyle = g;
         c.fillRect(x, -y, r * .031, 2 * y);
@@ -893,8 +950,208 @@ var chrysalis = function (c, w, h, r, t, b, m, a, s) {
         c.restore();
     }
 };
+var cascade = function (c, w, h, r, t, b, m, a, s) {
+    var hue = 185 + s * 2;
+    bloom(c, 0, 0, r, hue, .17);
+    var dx = min(w * .019, r * .064);
+    for (var i = -22; i <= 22; i++) {
+        var u = Math.abs(i) / 22, level = u < .33 ? b : u < .68 ? m : a;
+        var n = Math.floor(3 + 22 * (.25 + .75 * level) * (.72 + .28 * cos(i * .53 - 3 * t)) * (1 - .32 * u));
+        for (var j = 0; j <= n + 2; j++) {
+            if (j === n || j === n + 1)
+                continue;
+            c.fillStyle = ink(hue + u * 85 + j * 2, j > n ? 88 : 52 + j);
+            for (var _i = 0, _a = [-1, 1]; _i < _a.length; _i++) {
+                var sign = _a[_i];
+                c.fillRect((i - .38) * dx, sign * (j + .65) * r * .034, .76 * dx, sign * r * .025);
+            }
+        }
+    }
+};
+var fibre = function (c, w, h, r, t, b, m, a, s) {
+    c.globalCompositeOperation = 'lighter';
+    for (var i = 0; i < 64; i++) {
+        var u = i / 63, phase = u * 4 + t * .6, hue = 320 + s * 2 + u * 68;
+        c.strokeStyle = ink(hue, 60, .18 + .18 * m);
+        c.lineWidth = r * (.002 + .003 * u);
+        c.beginPath();
+        for (var j = -64; j <= 64; j++) {
+            var x = j / 64, y = sin(x * 4 + phase) * (.28 + .14 * b) + cos(7 * x - t + u) * .18 + u * .44 - .22;
+            c.lineTo(x * w / 2, r * y);
+            if (j === Math.floor(128 * ((s * .16 + i * .618) % 1)) - 64) {
+                c.fillStyle = ink(hue, 82, .8);
+                c.fillRect(x * w / 2, r * y, r * .009, r * .009);
+            }
+        }
+        c.stroke();
+    }
+};
+var fjord = function (c, w, h, r, t, b, m, a, s) {
+    var drift = 22 * sin(s * .08), hue = 213 + drift;
+    bloom(c, 0, 0, r * 1.35, hue + 68, .6);
+    bloom(c, 0, 0, r * .7, 24 + drift * .55, .75);
+    c.fillStyle = ink(38 + drift * .55, 85);
+    pearl(c, 0, 0, r * (.27 + .025 * b));
+    for (var k = 0; k < 4; k++) {
+        c.fillStyle = ink(hue + k * 6, 27 - k * 6);
+        c.beginPath();
+        c.moveTo(-w / 2, r * .18);
+        for (var j = -110; j <= 110; j++) {
+            var x = j / 110, q = x * 13 + k * 7 + t * .03 * (k + 1);
+            var ridge = .52 + .16 * cos(q) + .06 * sin(4 * q) + .028 * cos(11 * q);
+            c.lineTo(x * w / 2, r * (k * .048 - ridge * Math.abs(x) * 1.5));
+        }
+        c.lineTo(w / 2, r * .18);
+        c.fill();
+    }
+    c.fillStyle = ink(hue + 4, 7);
+    c.fillRect(-w / 2, .17 * r, w, h);
+    for (var j = 0; j < 135; j++) {
+        var z = Math.pow(((j / 135 + s * .026) % 1), 2), q = sin(j * 128.3 + t);
+        c.fillStyle = ink(32 + drift * .55 + q * 18, 78, (1 - z) * (.46 + .22 * m));
+        c.fillRect(r * q * (.12 + z * .3) - r * .09, r * (.17 + z), r * (.18 + .1 * sin(j * 13)), r * (.002 + .01 * z));
+    }
+};
+var comet = function (c, w, h, r, t, b, m, a, s) {
+    c.rotate(-.43);
+    c.globalCompositeOperation = 'lighter';
+    for (var i = 0; i < 230; i++) {
+        var z = ((i * .618 + s * .28) % 1), hue = 185 + 2 * s + z * 85;
+        var x = r * (.48 - 2 * z), y_1 = r * (.13 * sin(t - z * 6) + z * (.36 + .2 * m) * sin(i * 31));
+        c.strokeStyle = ink(hue, 72, (1 - z) * .64);
+        c.lineWidth = r * (.002 + .004 * (i % 3));
+        c.beginPath();
+        c.moveTo(x, y_1);
+        c.lineTo(x - r * z * .18, y_1 + r * z * .05 * cos(i));
+        c.stroke();
+    }
+    var y = r * .13 * sin(t);
+    bloom(c, r * .48, y, r * (.44 + .25 * b), 185 + 2 * s, .85);
+    c.fillStyle = 'white';
+    pearl(c, r * .48, y, r * (.05 + .04 * b));
+};
+var pulsar = function (c, w, h, r, t, b, m, a, s) {
+    c.rotate(.38 + .18 * sin(s * .3));
+    var hue = 246 + s * 1.5;
+    c.globalCompositeOperation = 'lighter';
+    for (var i = 0; i < 48; i++) {
+        var u = i / 48;
+        c.strokeStyle = ink(hue + 90 * u, 65, .2 + .2 * m);
+        c.lineWidth = r * .004;
+        c.beginPath();
+        c.ellipse(0, 0, r * (.23 + .72 * u), r * (.06 + .19 * u), .12 * sin(t + u * 5), 0, tau);
+        c.stroke();
+        for (var _i = 0, _a = [-1, 1]; _i < _a.length; _i++) {
+            var sign = _a[_i];
+            var z = (u + s * .56) % 1;
+            c.fillStyle = ink(hue + 70, 78, 1 - z);
+            pearl(c, r * z * .09 * sin(i * 31 + t), sign * r * z, r * .018 * (1 - z));
+        }
+    }
+    bloom(c, 0, 0, r * (.4 + b * .38), hue, .9);
+    c.fillStyle = 'white';
+    pearl(c, 0, 0, r * .092);
+};
+var lace = function (c, w, h, r, t, b, m, a, s) {
+    c.rotate(s * .055);
+    c.globalCompositeOperation = 'lighter';
+    for (var i = 0; i < 24; i++) {
+        c.rotate(tau / 24);
+        for (var k = 0; k < 5; k++) {
+            var d = r * (.8 + .08 * b + .06 * sin(t + k * .8)), l = r * (.1 + .08 * cos(t * .6 + k));
+            c.strokeStyle = ink(25 + s * 2 + k * 12, 68, .46);
+            c.lineWidth = r * .003;
+            c.beginPath();
+            c.moveTo(0, r * .12);
+            c.bezierCurveTo(l, r * .47, -l, d, 0, d);
+            c.bezierCurveTo(l, d, -l, r * .47, 0, r * .12);
+            c.stroke();
+        }
+        c.fillStyle = ink(42 + s * 2, 85);
+        pearl(c, 0, r * .96, r * (.006 + .009 * a));
+    }
+};
+var kelp = function (c, w, h, r, t, b, m, a, s) {
+    bloom(c, 0, -r, r * 1.9, 184 + 22 * sin(.09 * s), .35);
+    for (var i = 0; i < 32; i++) {
+        var x = w * (i * .618 % 1 - .5), height = h * .22 + r * (.55 + .45 * sin(i * 47));
+        var hue = 155 + 30 * sin(i) + 22 * sin(.09 * s);
+        c.strokeStyle = ink(hue, 30 + i, .66);
+        c.fillStyle = ink(hue, 38 + i, .5);
+        c.lineWidth = r * .004;
+        c.beginPath();
+        for (var j = 0; j < 18; j++) {
+            var u = j / 17, px = x + r * u * (.15 + .09 * m) * sin(t * .72 + u * 4 + i), py = h / 2 - u * height;
+            c.lineTo(px, py);
+        }
+        c.stroke();
+        for (var j = 2; j < 18; j++) {
+            var u = j / 17, px = x + r * u * (.15 + .09 * m) * sin(t * .72 + u * 4 + i), py = h / 2 - u * height;
+            c.beginPath();
+            c.ellipse(px + Math.pow((-1), j) * r * .032, py, r * .014, r * .064, Math.pow((-1), j) * .67, 0, tau);
+            c.fill();
+        }
+        c.fillStyle = ink(hue, 85, .68);
+        pearl(c, x + r * .08 * sin(i + t), h * (.5 - (i * .387 + s * .065) % 1), r * (.004 + .009 * a));
+    }
+};
+var knot = function (c, w, h, r, t, b, m, a, s) {
+    var beads = [];
+    for (var i = 0; i < 360; i++) {
+        var u = tau * i / 360, v = 2 * u + s * .28, d = .57 + .24 * cos(3 * u + t * .36);
+        var y = d * sin(v), z = .31 * sin(3 * u + t * .36), tilt = .8 * sin(s * .24);
+        beads.push({ x: d * cos(v), y: y * cos(tilt) - z * sin(tilt), z: y * sin(tilt) + z * cos(tilt), u: u });
+    }
+    beads.sort(function (p, q) { return p.z - q.z; });
+    for (var _i = 0, beads_1 = beads; _i < beads_1.length; _i++) {
+        var p = beads_1[_i];
+        var size = r * (.054 + .024 * p.z + .016 * b), hue = 195 + 2 * s + 64 * sin(p.u * 3 - t);
+        c.fillStyle = ink(hue, 38 + 25 * p.z);
+        pearl(c, p.x * r, p.y * r, size);
+        c.fillStyle = ink(hue, 74 + 20 * p.z);
+        pearl(c, p.x * r - size * .32, p.y * r - size * .32, size * .33);
+    }
+};
+var moire = function (c, w, h, r, t, b, m, a, s, still) {
+    c.lineWidth = r * .006;
+    for (var k = 0; k < 2; k++) {
+        var x = still ? 0 : (k ? 1 : -1) * r * (.14 + .07 * b) * sin(s * .85);
+        c.strokeStyle = ink(185 + 65 * k + s * 2, 72, .72);
+        c.beginPath();
+        for (var j = 1; j <= 54; j++) {
+            var d = r * j * .014;
+            c.moveTo(x + d, 0);
+            c.arc(x, 0, d, 0, tau);
+        }
+        c.stroke();
+    }
+};
+var vortex = function (c, w, h, r, t, b, m, a, s, still) {
+    for (var j = 0; j < 16; j++) {
+        var d = r * (.1 + j * .052);
+        var offset = still ? 0 : s * .32 + j * .18 * sin(t * .4);
+        for (var i = 0; i < 24; i++) {
+            var u = tau * i / 24 + offset;
+            c.fillStyle = ink(28 + s * 2 + j * 3, 62 + 14 * sin(j * .7 - t));
+            c.beginPath();
+            c.arc(0, 0, d, u, u + .13);
+            c.arc(0, 0, d + r * .049, u + .13, u, true);
+            c.fill();
+        }
+    }
+};
 exports.kineticScenes = [
-    { name: 'Phantom Trot', draw: phantom, illusion: true },
+    { name: 'Cascade', draw: cascade },
+    { name: 'Fibre', draw: fibre },
+    { name: 'Fjord', draw: fjord },
+    { name: 'Comet', draw: comet },
+    { name: 'Pulsar', draw: pulsar },
+    { name: 'Lace', draw: lace },
+    { name: 'Kelp', draw: kelp },
+    { name: 'Knot', draw: knot },
+    { name: 'Moiré', draw: moire, illusion: true },
+    { name: 'Vortex', draw: vortex, illusion: true },
+    { name: 'Phantom Trot', draw: phantom },
     { name: 'Roulette', draw: roulette, illusion: true },
     { name: 'Parallax', draw: parallax, illusion: true },
     { name: 'Platinum', draw: platinum },
@@ -959,14 +1216,14 @@ function createWarpPalette() {
 var originals = ['Prism EQ', 'Spectrum', 'Halo', 'Silk', 'Warp', 'Eclipse', 'Outrun', 'Medusa', 'Tesseract', 'Space Traveller', 'Nebula', 'Papillon', 'Tesla'];
 var rendererNames = __spreadArray(__spreadArray([], originals, true), extraScenes.map(function (effect) { return effect.name; }), true);
 exports.scenes = [
-    'Prism EQ', 'Spectrum', 'Monolith',
-    'Silk', 'Chiffon', 'Platinum', 'Aurora',
-    'Dunes', 'Caldera', 'Outrun',
-    'Warp', 'Space Traveller', 'Nebula', 'Eclipse', 'Orrery',
-    'Halo', 'Cathedral', 'Mosaic', 'Chrysalis',
-    'Papillon', 'Murmuration', 'Medusa', 'Opal', 'Drops',
-    'Tesla', 'Helix', 'Tesseract',
-    'Parallax', 'Roulette', 'Phantom Trot'
+    'Prism EQ', 'Spectrum', 'Monolith', 'Cascade',
+    'Silk', 'Chiffon', 'Platinum', 'Aurora', 'Fibre',
+    'Dunes', 'Caldera', 'Outrun', 'Fjord',
+    'Warp', 'Space Traveller', 'Nebula', 'Eclipse', 'Orrery', 'Comet', 'Pulsar',
+    'Halo', 'Cathedral', 'Mosaic', 'Chrysalis', 'Lace',
+    'Papillon', 'Murmuration', 'Medusa', 'Opal', 'Drops', 'Kelp',
+    'Tesla', 'Helix', 'Tesseract', 'Knot',
+    'Parallax', 'Roulette', 'Phantom Trot', 'Moiré', 'Vortex'
 ];
 var rendererIds = exports.scenes.map(function (name) { return rendererNames.indexOf(name); });
 if (rendererNames.length !== exports.scenes.length || rendererNames.some(function (name) { return exports.scenes.indexOf(name) < 0; })) {

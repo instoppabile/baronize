@@ -19,10 +19,10 @@ export function proxy(request:NextRequest){
     return redirect;
   }
   const nonce=randomBytes(16).toString('base64');
-  const legacy = request.nextUrl.pathname === '/legacy';
+  const videoPage = pathname === '/legacy' || pathname === '/' || isLocale(locale);
   const analytics = Boolean(analyticsId() && analyticsPage(pathname));
   const analyticsSources = analytics ? analyticsOrigins : '';
-  const policy=["default-src 'self'",`script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${process.env.NODE_ENV==='development'?" 'unsafe-eval'":''}${analytics?' https://www.googletagmanager.com':''}`,"style-src 'self' 'unsafe-inline'",(legacy ? "img-src 'self' data: https://i.ytimg.com" : "img-src 'self' data:")+analyticsSources,"font-src 'self'","connect-src 'self'"+analyticsSources+(process.env.NODE_ENV==='development'?' ws:':''),"media-src 'self' blob:","worker-src 'self' blob:","frame-src https://www.youtube-nocookie.com" ,"frame-ancestors 'none'","object-src 'none'","base-uri 'self'",(pathname === '/tips' ? "form-action 'self' https://www.paypal.com" : "form-action 'self'") ].join('; ');
+  const policy=["default-src 'self'",`script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${process.env.NODE_ENV==='development'?" 'unsafe-eval'":''}${analytics?' https://www.googletagmanager.com':''}`,"style-src 'self' 'unsafe-inline'",(videoPage ? "img-src 'self' data: https://i.ytimg.com" : "img-src 'self' data:")+analyticsSources,"font-src 'self'","connect-src 'self'"+analyticsSources+(process.env.NODE_ENV==='development'?' ws:':''),"media-src 'self' blob:","worker-src 'self' blob:","frame-src https://www.youtube-nocookie.com" ,"frame-ancestors 'none'","object-src 'none'","base-uri 'self'",(pathname === '/tips' ? "form-action 'self' https://www.paypal.com" : "form-action 'self'") ].join('; ');
   const headers=new Headers(request.headers);headers.set('x-nonce',nonce);headers.set('Content-Security-Policy',policy);
   headers.set('x-baronize-locale', isLocale(locale) ? locale : 'it');
   headers.delete('x-baronize-analytics-path');
