@@ -32,6 +32,12 @@ function videoId(value: string) {
 // Static curves keep the TV idle while the player is paused.
 export function GET(request: Request) {
   const params = new URL(request.url).searchParams;
+  const debugging = params.get('debugRemote') === '1';
+  const debugQuery = new URLSearchParams(params);
+  debugQuery.delete('v');
+  if (debugging) debugQuery.delete('debugRemote');
+  else debugQuery.set('debugRemote', '1');
+  const debugHref = '/legacy' + (debugQuery.toString() ? '?' + escapeAttribute(debugQuery.toString()) : '');
   const requested = params.get('lang');
   const locale = isLocale(requested) ? requested : browserLocale(request.headers.get('accept-language'));
   const t = (it: string, en: string) => locale === 'it' ? it : en;
@@ -92,7 +98,8 @@ export function GET(request: Request) {
     <section id="home" class="browse">
       <h1>${t('Cerca su YouTube','Search YouTube')}</h1>
       <form id="search"><input id="q" maxlength="120" placeholder="${t('Titolo o artista','Title or artist')}" autocomplete="off">
-      <button type="button" id="typeQ" aria-label="${t('Tastiera','Keyboard')}">⌨</button><button class="go" id="find">${t('Cerca','Search')}</button></form>
+      <button type="button" id="typeQ" aria-label="${t('Tastiera','Keyboard')}">⌨</button><button class="go" id="find">${t('Cerca','Search')}</button>
+      <a id="remoteDebug" href="${debugHref}">${debugging ? t('Chiudi debug','Close debug') : t('Debug telecomando','Remote debug')}</a></form>
       <div id="suggest"></div><div class="rail" id="results" aria-live="polite"></div>
       <div id="homeVideos">
         <h2>${t('I miei video','My videos')}</h2>

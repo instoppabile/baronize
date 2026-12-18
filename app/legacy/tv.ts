@@ -12,6 +12,7 @@ header{position:absolute;left:7%;top:5%;font-weight:bold;font-size:2.4vw;letter-
 header img{width:3.3vw;vertical-align:middle;margin-right:.65vw}
 aside small{font-size:1.25vw;color:#bbbfcf;letter-spacing:.03vw}
 main{position:absolute;left:7%;right:7%;top:17%}
+#remoteDebug{position:absolute;right:0;top:-12vh;font-size:1.3vw;border-radius:2vw}
 h1{font-size:3.35vw;margin:0 0 2vw;letter-spacing:-.14vw}
 h1:after{content:'.';color:#ffdc26}
 form{display:flex;align-items:center}
@@ -46,6 +47,7 @@ aside button,aside a{display:block;width:100%;text-align:left;margin:1.6vh 0;pad
 #status,#visualFailure{position:fixed;top:7%;right:5%;background:#191920;z-index:6;padding:1vw}
 #status:empty{display:none}
 .idle{cursor:none}
+html.tvRemote,html.tvRemote *{cursor:none!important}
 #info{position:fixed;right:0;top:0;bottom:0;background:#191b24;width:41vw;padding:9vh 4vw;z-index:3}
 #info p{margin-bottom:4vh}
 #info a{display:inline-block}
@@ -69,6 +71,40 @@ p{line-height:1.6;max-width:65vw}
 `;
 
 // Included in the nonce-protected script. Keep syntax compatible with old TV engines.
+export const tvInput = String.raw`
+  if(/[?&]remote=tizen(&|$)/.test(location.search)){
+    q.readOnly=linkInput.readOnly=true;
+    document.documentElement.classList.add('tvRemote');
+  }
+  var codes={ArrowLeft:37,Left:37,ArrowRight:39,Right:39,ArrowUp:38,Up:38,
+    ArrowDown:40,Down:40,Enter:13,Select:13,Back:10009,Escape:27,BrowserBack:10009};
+  var diagnostic,downCode='-',upCode='-',moves=0,held={};
+  function reportInput(){
+    if(diagnostic)diagnostic.textContent='KEY '+downCode+' | UP '+upCode+' | POINTER '+moves;
+  }
+  function remoteCode(e){return codes[e.key]||codes[e.code]||e.keyCode||e.which;}
+  if(/[?&]debugRemote=1(&|$)/.test(location.search)){
+    diagnostic=document.createElement('div');
+    diagnostic.style.cssText='position:fixed;top:2%;left:2%;z-index:9999;background:#111;color:#ffdc26;padding:1vw;pointer-events:none';
+    reportInput();
+    document.body.appendChild(diagnostic);
+    window.addEventListener('mousemove',function(){moves++;reportInput();},true);
+  }
+  window.addEventListener('keydown',function(e){
+    var k=remoteCode(e);
+    if(!k||e.isComposing)return;
+    if(k>=37&&k<=40){held[k]=true;downCode=k;reportInput();}
+    command(k,e);
+  },true);
+  window.addEventListener('keyup',function(e){
+    var k=remoteCode(e);
+    if(!k||k<37||k>40)return;
+    upCode=k;reportInput();
+    if(!held[k]&&!e.isComposing&&!e.defaultPrevented)command(k,e);
+    delete held[k];
+  },true);
+  window.addEventListener('blur',function(){held={};},true);
+`;
 export const remote = String.raw`
   var english=document.documentElement.lang==='en', q=el('q'), keys=el('keys'), menu=el('menu');
   var screens=['home','links','mine','users','info'], section=0, previous, returnTo;
@@ -260,8 +296,9 @@ export const remote = String.raw`
     }
     focus(rows.length&&rows[0][0]);
   }
-  document.addEventListener('keydown',function(e){
-    var k=e.keyCode,b=document.activeElement,back=k===27||k===10009||k===461||k===8||k===4;
+  ${tvInput}
+  function command(k,e){
+    var b=document.activeElement,back=k===27||k===10009||k===461||k===8||k===4;
     if(k===8&&b.tagName==='INPUT'&&b.value)return;
     if(frame&&(k===10252||k===415||k===19||k===179)){
       e.preventDefault();wake();
@@ -323,6 +360,6 @@ export const remote = String.raw`
       section===2||section===3?[buttons(el(section===2?'myVideos':'recent')),buttons(el(screens[section]).querySelector('nav'))]:
       [buttons(el(screens[section]))];
     navigate(rows,b,k);
-  },true);
+  }
 `;
 
