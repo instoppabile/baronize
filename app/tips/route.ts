@@ -29,6 +29,22 @@ export async function GET(request: Request) {
   const locale = isLocale(lang) ? lang : browserLocale(request.headers.get('accept-language'));
   const t = (it: string, en: string) => locale === 'it' ? it : en;
   const tv = params.get('tv') === '1';
+  const nonce = request.headers.get('x-nonce') || '';
+  const remote = tv && /^[A-Za-z0-9+/]{22}==$/.test(nonce) ? `<script nonce="${nonce}">
+    (function(){
+      var links=document.querySelectorAll('main a');
+      (document.querySelector('[aria-current]')||links[0]).focus();
+      document.addEventListener('keydown',function(e){
+        var k=e.keyCode,i=Array.prototype.indexOf.call(links,document.activeElement);
+        if(k===27||k===8||k===461||k===10009||k===4){
+          e.preventDefault();links[0].click();
+        }else if(k>=37&&k<=40){
+          e.preventDefault();
+          links[(i+(k===37||k===38?-1:1)+links.length)%links.length].focus();
+        }
+      });
+    })();
+  </script>` : '';
   const email = process.env.TIP_PAYPAL_EMAIL?.trim();
   const paypal = email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : '';
   const crypto = networks.flatMap(([id, label, variable]) => {
@@ -66,7 +82,9 @@ export async function GET(request: Request) {
   }
   if (!content) content = `<p>${t('Le mance saranno disponibili a breve.', 'Tips will be available soon.')}</p>`;
   return new Response(`<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>${title} | Baronize</title><style>${styles}</style></head><body><main class="${tv ? 'tv' : ''}">
-    <header><a href="${home}">${t('Torna a Baronize','Back to Baronize')}</a><h1>${title}</h1></header>${content}</main></body></html>`,
+    <title>${title} | Baronize</title><style>${styles}
+    ${tv ? 'html,body{overflow:hidden}main.tv{padding:3vh;width:96%;max-width:none;font-size:2.4vh}main.tv h1{font-size:4vh;margin:1vh}main.tv .qr{width:48vh;min-width:0}main.tv a:focus{background:#ffdc26;color:#111}' : ''}
+    </style></head><body><main class="${tv ? 'tv' : ''}">
+    <header><a href="${home}">${t('Torna a Baronize','Back to Baronize')}</a><h1>${title}</h1></header>${content}</main>${remote}</body></html>`,
     { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, no-store' } });
 }

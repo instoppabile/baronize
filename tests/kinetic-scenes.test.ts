@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {animate,scenes} from '../lib/visual.ts';
 import {kineticScenes} from '../lib/kinetic-scenes.ts';
 
-test('kinetic scenes render and Phantom Trot freezes its actual frame on pause',()=>{
+test('kinetic scenes render and Phantom Trot leaves only scanlines on pause',()=>{
   let next:FrameRequestCallback|undefined;
   const calls:string[]=[];
   const brush=new Proxy({},{
@@ -30,9 +30,13 @@ test('kinetic scenes render and Phantom Trot freezes its actual frame on pause',
       assert.ok(moving.length>10);
       engine.pause(true);
       if(scene.name==='Phantom Trot'){
+        const resting=run(140);
+        assert.ok(moving.includes('stroke[]'));
+        assert.equal(resting.filter(call=>call.startsWith('createPattern')).length,1);
+        assert.ok(!resting.some(call=>/^(stroke|clip|fill\[|arc|bezierCurveTo)/.test(call)));
         assert.equal(next,undefined);
         engine.pause(false);
-        assert.notDeepEqual(run(180),moving);
+        assert.ok(run(180).includes('stroke[]'));
       }else if(scene.illusion){
         const resting=run(140);
         assert.notDeepEqual(resting,moving);

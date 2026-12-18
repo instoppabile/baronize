@@ -9,7 +9,8 @@ export async function POST(request: Request) {
   try {
     const data = await body(request);
     if (!text(data.query, 120)) return json({ error: 'Inserisci un titolo o un artista.' }, 400);
-    const search = globalThis.baronizeSearch ??= new YouTubeSearch(Number(process.env.YOUTUBE_SEARCH_DAILY_LIMIT ?? 80));
+    const limit = process.env.YOUTUBE_SEARCH_DAILY_LIMIT;
+    const search = globalThis.baronizeSearch ??= new YouTubeSearch(limit === undefined ? undefined : Number(limit));
     return json({ results: await search.search(data.query, data.filters) });
   } catch (error) {
     return error instanceof SearchError ? json({ error: error.message }, error.status) : json({ error: 'Richiesta non valida.' }, 400);

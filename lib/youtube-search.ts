@@ -20,10 +20,11 @@ export function searchResults(payload: unknown): SearchResult[] {
   const items = record(payload)?.items;
   if (!Array.isArray(items)) throw new SearchError('Risposta YouTube non disponibile.', 502);
   const results: SearchResult[] = [];
-  for (const raw of items.slice(0, 8)) {
+  for (const raw of items) {
     const item = record(raw), id = record(item?.id), snippet = record(item?.snippet);
     if (typeof id?.videoId !== 'string' || !/^[\w-]{11}$/.test(id.videoId) || typeof snippet?.title !== 'string' || typeof snippet.channelTitle !== 'string') continue;
     if (!results.some(result => result.videoId === id.videoId)) results.push({ videoId: id.videoId, title: title(snippet.title), channel: title(snippet.channelTitle) });
+    if (results.length === 20) break;
   }
   return results;
 }
@@ -37,7 +38,7 @@ export class YouTubeSearch {
   private minuteCalls = 0;
   private cache = new Map<string, { results: SearchResult[]; expires: number }>();
   private pending = new Map<string, Promise<SearchResult[]>>();
-  constructor(limit = 80, provider: SearchProvider = createYouTubeProvider()) { this.limit = limit; this.provider = provider; }
+  constructor(limit = 1000, provider: SearchProvider = createYouTubeProvider()) { this.limit = limit; this.provider = provider; }
 
   async search(input: string, filterInput: unknown = {}): Promise<SearchResult[]> {
     const query = input.trim().replace(/\s+/g, ' ');

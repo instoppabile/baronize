@@ -60,3 +60,17 @@ test('YouTube.js receives its current filter names and values', () => {
   assert.deepEqual(youtubeOptions({ order: 'viewCount', duration: 'short', musicOnly: false }), { type: 'video', prioritize: 'popularity', duration: 'under_three_mins' });
   assert.deepEqual(youtubeOptions({ order: 'date', duration: 'medium', musicOnly: false }), { type: 'video', prioritize: 'relevance', duration: 'three_to_twenty_mins', upload_date: 'month' });
 });
+test('one search returns up to 20 unique videos after skipping invalid cards', async () => {
+  const items = Array.from({ length: 25 }, (_, i) => ({
+    id: { videoId: String(i).padStart(11, '0') }, snippet: payload.items[0].snippet,
+  }));
+  let calls = 0;
+  const service = new YouTubeSearch(1, async () => {
+    calls++;
+    return { items: [null, items[0], ...items] };
+  });
+  const results = await service.search('music');
+  assert.equal(results.length, 20);
+  assert.equal(results[19].videoId, items[19].id.videoId);
+  assert.equal(calls, 1);
+});
