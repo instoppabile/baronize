@@ -1,3 +1,4 @@
+import { createMusic } from './music.ts';
 import { translucent } from './visual-color.ts';
 import { createAmbient } from './ambient.ts';
 import { kineticScenes } from './kinetic-scenes.ts';
@@ -8,10 +9,11 @@ const tau = PI * 2;
 const hueDrift = { degrees: 14, seconds: 36 };
 const prism=['#ac65ff','#456aff','#00e8ff','#22ffa4','#e6fb49','#ff8035','#ff3283'];
 
-function createWarpPalette(){
+function createWarpPalette(report?:(color:string)=>void){
   const hold=()=>2+Math.random()*6;
   const fade=5;
   let start=Math.floor(Math.random()*prism.length), remaining=hold();
+  report?.(prism[start]);
   const colors=['','',''];
   return (dt:number)=>{
     remaining-=dt;
@@ -42,9 +44,9 @@ export const scenes = [
   'Dunes','Caldera','Outrun','Fjord',
   'Warp','Space Traveller','Nebula','Eclipse','Orrery','Comet','Pulsar',
   'Halo','Cathedral','Mosaic','Chrysalis','Lace',
-  'Papillon','Murmuration','Medusa','Opal','Drops','Kelp',
+  'Papillon','Murmuration','Medusa','Cheetah','Opal','Drops','Kelp',
   'Tesla','Helix','Tesseract','Knot',
-  'Parallax','Roulette','Phantom Trot','Moiré','Vortex'
+  'Parallax','Roulette','Phantom Gallop','Moiré','Vortex'
 ];
 const rendererIds = scenes.map(name=>rendererNames.indexOf(name));
 if(rendererNames.length!==scenes.length || rendererNames.some(name=>scenes.indexOf(name)<0)){
@@ -86,7 +88,7 @@ function teslaPalette(seconds:number){
 }
 
 export function animate(canvas: HTMLCanvasElement, index: number, signal: () => AnalyserNode | null,
-  playing: () => boolean, initialPause: boolean, onFailure: () => void = ()=>{}, tv=false, rhythm?:()=>import('./rhythm.ts').RhythmSample) {
+  playing: () => boolean, initialPause: boolean, onFailure: () => void = ()=>{}, tv=false, rhythm?:()=>import('./rhythm.ts').RhythmSample, onInitialColor?:(color:string)=>void) {
   let paused=initialPause;
   let hueTime=0;
   const ctx = canvas.getContext('2d')!;
@@ -97,19 +99,22 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
   const renderer=rendererIds[index];
   const scene=renderer-2;
   const extra=extraScenes[renderer-originals.length];
-  const warpPalette=scene===2 ? createWarpPalette() : null;
+  const warpPalette=scene===2 ? createWarpPalette(onInitialColor) : null;
   const levels=new Float32Array(1024), peaks=new Float32Array(1024);
   const fft=new Float32Array(1024);
   let top=0,bottom=0;
   const bins = new Uint8Array(1024);
   const ambient = createAmbient();
-  const haloLight=scene===0 ? createHaloCycle() : null;
+  const drums={kick:0,snare:0,hat:0,bpm:120,beat:0};
+  const analyse=createMusic(extra?.name==='Monolith');
+  const haloLight=scene===0 ? createHaloCycle(onInitialColor) : null;
   const silkTint=scene===1 ? createSilkTint() : null;
   const school=scene===5 ? createSchool() : null;
   const nebula=scene===8 ? createNebula(tv?min(960,canvas.clientWidth):canvas.clientWidth,()=>density[quality]) : null;
-  const travel=scene===7 ? createTraveller(()=>density[quality]) : null;
+  const travel=scene===7 ? createTraveller(()=>density[quality],onInitialColor) : null;
   const reduced = typeof matchMedia==='undefined' ? null : matchMedia('(prefers-reduced-motion: reduce)');
-  let w=0,h=0, frame=0, last=0, age=0, t=0, bass=0, mid=0, high=0, visible=true;
+  let painted=false;
+  let w=0,h=0, frame=0, last=0, age=0, t=0, lowLevel=0, midLevel=0, highLevel=0, visible=true;
   const stars = Array.from({length:540}, (_,i)=>[i*2.39996,Math.random(),Math.random()]);
   function band(lo:number,hi:number, hz:number) {
     const start=Math.floor(lo/hz), end=min(bins.length,Math.ceil(hi/hz));
@@ -150,17 +155,22 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
       else meter.getByteFrequencyData(bins);
       const hz=meter.context.sampleRate/meter.fftSize;
       const smooth=(v:number,target:number)=>v+(target-v)*(1-exp(-dt*(target>v?30:6)));
-      bass=smooth(bass,band(35,165,hz));
-      mid=smooth(mid,band(220,1900,hz));
-      high=smooth(high,band(3200,11000,hz));
+      lowLevel=smooth(lowLevel,band(35,165,hz));
+      midLevel=smooth(midLevel,band(220,1900,hz));
+      highLevel=smooth(highLevel,band(3200,11000,hz));
     } else if(!meter) {
-      ({bass,mid,high}=ambient(still?0:dt,bins,fft,sync));
+      ({bass:lowLevel,mid:midLevel,high:highLevel}=ambient(still?0:dt,bins,fft,sync,drums));
     }
-    if(!still) t+=dt*(.42+bass*1.6)+intro*dt*3;
+    const music=analyse(bins,meter?meter.context.sampleRate/meter.fftSize:48000/2048,still?0:dt,undefined,undefined,meter?undefined:drums);
+    // Keep the smoothed spectrum separate so accents never feed back into the next frame.
+    const bass=min(1,.79*lowLevel+.49*music.kick);
+    const mid=min(1,.82*midLevel+.42*music.snare);
+    const high=min(1,.73*highLevel+.54*music.hat);
+    if(!still) t+=dt*(music.speed+.34*lowLevel+(warpPalette ? .42*mid : 0))+intro*dt*3;
     // Shift the entire canvas at a steady pace, independent of the beat.
     if(!still) hueTime+=dt;
     const haloState=haloLight ? haloLight(still?0:dt) : null;
-    const hue=haloState ? haloState.hue : scene===10 || extra || warpPalette || travel || school || scene===1 ? 0 : hueDrift.degrees*sin(tau*hueTime/hueDrift.seconds);
+    const hue=extra?.name==='Phantom Gallop' ? hueTime*6 : haloState ? haloState.hue : scene===10 || extra || warpPalette || travel || school || scene===1 ? 0 : hueDrift.degrees*sin(tau*hueTime/hueDrift.seconds);
     canvas.style.filter=`hue-rotate(${hue.toFixed(2)}deg)`;
     ctx.setTransform(canvas.width/w,0,0,canvas.height/h,canvas.width/2,canvas.height/2);
     ctx.globalCompositeOperation='source-over';
@@ -170,15 +180,16 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
       ctx.save();
       ctx.globalAlpha=1;
       if(extra.name!=='Opal' && extra.name!=='Vortex' && extra.name!=='Moiré') ctx.translate(0,(top-bottom)/2);
-      extra.draw(ctx,w,extra.name==='Caldera'?safeH:h,min(safeW,safeH)/2,t,bass,mid,high,hueTime,still || sync?.running===false);
+      painted=true;
+      extra.draw(ctx,w,extra.name==='Caldera'?safeH:h,min(safeW,safeH)/2,t,bass,mid,high,hueTime,still || sync?.running===false,music);
       ctx.restore();
       return;
     }
     const r=scene===2 ? Math.hypot(w,h)*.69 : min(h,w)*.34;
     if(travel || nebula){
       ctx.save();
-      if(nebula) nebula(ctx,w,h,t,bass,mid,high,colors);
-      else travel?.(ctx,w,h,still?0:dt,high);
+      if(nebula) nebula(ctx,w,h,t,bass,.4*mid+.6*music.bands[3],high,colors);
+      else travel?.(ctx,w,h,still?0:dt,high,music.kick+.45*music.bands[1],mid,music.hat);
       ctx.restore();
       return;
     }
@@ -244,7 +255,7 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
       ctx.beginPath();
       for(let i=0;i<=steps;i++) {
         const a=i/steps*tau;
-        const radius=r*(.055+.95*z**2)*(1+.115*cos(6*a+t+z*6)+bass*.14);
+        const radius=r*(.055+(.95+.12*mid)*z**2)*(1+.115*cos(6*a+t+z*6)+bass*.14);
         const angle=a+z*2-t*.4;
         ctx.lineTo(radius*cos(angle)+w*.12*(1-z)*sin(z*5+t),
           radius*sin(angle)+h*.13*(1-z)*cos(z*4+t));
@@ -267,6 +278,7 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
   const head=canvas.parentElement?.querySelector<HTMLElement>('.vision-head');
   const controls=canvas.parentElement?.querySelector<HTMLElement>('.vision-bottom');
   function measure(){
+    painted=false;
     w=canvas.clientWidth;h=canvas.clientHeight;
     top=head ? head.offsetTop+head.offsetHeight+12 : tv?0:65;
     bottom=controls ? h-controls.offsetTop+12 : tv?0:76;
@@ -309,6 +321,11 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
     resize:resizeCanvas,
     pause(value:boolean){
       paused=value;
+      // Keep every pixel intact, including the pending first paint after a resize.
+      if(value && extra && 'freezeFrame' in extra && extra.freezeFrame){
+        if(painted) cancelAnimationFrame(frame);
+        return;
+      }
       if(value && !(extra && 'illusion' in extra && extra.illusion)) cancelAnimationFrame(frame);
       else refresh();
     },
@@ -378,7 +395,7 @@ function createNebula(width:number,density:()=>number){
     const unit=max(w,h)*.69*(1+.045*bass);
     c.scale(unit,unit);
     c.rotate((h>w?PI/2:0)-.32+.09*sin(t*.23));
-    c.scale(1,.74+.045*sin(t*.32)+.03*mid);
+    c.scale(1,.74+.045*sin(t*.32)+.135*mid);
     c.rotate(t*.115);
     c.globalCompositeOperation='lighter';
     const tint=.5-.5*cos(t*.17), brightness=.82+.08*mid;
@@ -413,22 +430,23 @@ function createNebula(width:number,density:()=>number){
   };
 }
 
-function createTraveller(density:()=>number){
+function createTraveller(density:()=>number,report?:(color:string)=>void){
   const field=Array.from({length:1000},(_,i)=>{
     const a=i*2.399963;
     return {x:cos(a),y:sin(a),depth:Math.random(),size:Math.random()};
   });
   const duration=()=>18+Math.random()*12;
   let hue=Math.random()*360;
+  report?.('hsl('+hue+',76%,80%)');
   let distance=0, elapsed=0, span=duration(), accelerating=true;
-  return (c:CanvasRenderingContext2D,w:number,h:number,dt:number,high:number)=>{
+  return (c:CanvasRenderingContext2D,w:number,h:number,dt:number,high:number,boost:number,voice:number,attack:number)=>{
     elapsed+=dt;
     if(elapsed>=span){
       elapsed-=span;
       span=duration();
       accelerating=!accelerating;
     }
-    const speed=.62+(accelerating ? -.44 : .44)*cos(PI*elapsed/span);
+    const speed=.62+.48*boost+(accelerating ? -.44 : .44)*cos(PI*elapsed/span);
     distance=(distance+speed*dt)%1;
     // Rotate adjacent hues together, widening the range slightly at speed.
     hue=(hue+dt*5)%360;
@@ -454,13 +472,13 @@ function createTraveller(density:()=>number){
       const u=(depth+distance)%1;
       // Project both ends of the exposure along the same ray.
       const near=.18+.23*size;
-      const tail=max(0,u-speed*(.045+.08*size));
+      const tail=max(0,u-speed*(.045+.08*size+.085*voice));
       const r=1.55*near*u/(1+near-u);
       const back=1.55*near*tail/(1+near-tail);
       const width=(.55+size*u*1.65)/min(w,h)*2;
       c.beginPath();c.moveTo(x*back,y*back);c.lineTo(x*r,y*r);
       c.strokeStyle=trails[i%trails.length];
-      const alpha=min(1,u*7)*(.25+.55*size+.18*high);
+      const alpha=min(1,u*7)*min(1,.25+.55*size+.18*high+.24*attack);
       if(size>.72){
         c.lineWidth=width*4;c.globalAlpha=alpha*.12;c.stroke();
       }
@@ -469,10 +487,11 @@ function createTraveller(density:()=>number){
   };
 }
 
-function createHaloCycle(){
+function createHaloCycle(report?:(color:string)=>void){
   const light=document.createElement('canvas');
   const palette=['#00eaff','#1760ff','#912aff','#ff1945','#ff8200','#ffed00','#00ff63'];
   const first=Math.floor(Math.random()*palette.length);
+  report?.(palette[first]);
   let count=1, direction=1;
   const hold=()=>7+Math.random()*2;
   const speed=(n:number,seconds:number)=>360*Math.pow(1/12,(n-1)/6)/seconds;
@@ -863,7 +882,7 @@ function drawScene(c:CanvasRenderingContext2D,scene:number,w:number,h:number,t:n
       c.beginPath();
       for(let i=0;i<=90;i++){
         const u=i/90;
-        c.lineTo(x*(1-u*.77)+u*(.21*sin(u*7-t*2)+.085*cos(a+u*16-t*3)),
+        c.lineTo(x*(1-u*.77)+u*((.18+.16*mid)*sin(u*7-t*2)+.085*cos(a+u*16-t*3)),
           .08*sin(a)+u*(1.25-.43*Math.abs(x)+.11*sin(j*33)));
       }
       c.strokeStyle=iridescence;stroke(.16+.09*sin(a+t),.005+high*.004);

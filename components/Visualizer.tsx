@@ -1,10 +1,27 @@
 'use client';
 import { useLanguage } from './LocaleProvider';
 import { createRhythm } from '../lib/rhythm.ts';
-import { useMemo, useEffect, useRef, useState, type RefObject } from 'react';
+import { useMemo, useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import type { AudioCapture, AudioStatus } from '../lib/audio-capture.ts';
 import type { Track } from './YouTubeRadioPlayer';
 import { animate, scenes } from '../lib/visual.ts';
+
+// Use the opening hue for multi-colour scenes, with enough lightness for the label.
+const tone=(hue:number)=>`hsl(${hue},93%,68%)`;
+const openingColors:Record<string,string>={
+  'Prism EQ':'#ac65ff', Spectrum:'#ac65ff', Monolith:tone(215), Cascade:tone(185),
+  Silk:'hsl(185,92%,60%)', Chiffon:tone(326), Platinum:'hsl(207,35%,82%)',
+  Aurora:tone(158), Fibre:tone(320), Dunes:tone(14), Caldera:'#ff8b21',
+  Outrun:tone(323), Fjord:tone(213), Warp:'#ac65ff', 'Space Traveller':'#80edff',
+  Nebula:'#909fb6', Eclipse:'#ffb454', Orrery:tone(40), Comet:tone(185),
+  Pulsar:tone(246), Halo:'#00eaff', Cathedral:'#75dfdf', Mosaic:tone(14),
+  Chrysalis:tone(95), Lace:tone(190), Papillon:'#ff4a96', Murmuration:'#88cfff',
+  Medusa:tone(174), Cheetah:tone(173), Opal:tone(165), Drops:tone(156),
+  Kelp:tone(155), Tesla:'hsl(218,94%,66%)', Helix:'hsl(186,100%,60%)',
+  Tesseract:'#c5ff57', Knot:tone(204), Parallax:tone(280), Roulette:tone(192),
+  'Phantom Gallop':tone(174), 'Moiré':tone(196), Vortex:tone(28)
+};
+const labelInk=(color:string)=>color==='#1760ff'||color==='#912aff'?'#fff':'#050812';
 
 
 export default function Visualizer({open,capture,status,playing,mode,video,hasVideo,switchView,track,fullscreen}:{
@@ -30,6 +47,8 @@ export default function Visualizer({open,capture,status,playing,mode,video,hasVi
   useEffect(()=>{live.current=status==='running';},[status]);
   const [failed,setFailed]=useState(false);
   const [scene,setScene]=useState(0);
+  const [colors,setColors]=useState(openingColors);
+  const light=colors[scenes[scene]];
   const [paused,setPaused]=useState(false);
   const [idle,setIdle]=useState(false);
   useEffect(()=>{active.current=playing;},[playing]);
@@ -42,7 +61,7 @@ export default function Visualizer({open,capture,status,playing,mode,video,hasVi
       const sample=rhythm.read(player??null,Date.now());
       if(!!sample!==synced){synced=!!sample;setSmart(synced);}
       return sample;
-    });}
+    },color=>setColors(previous=>({...previous,[scenes[scene]]:color})));}
     catch{fail();}
     return ()=>{engine.current?.destroy();engine.current=null;};
   },[open,scene,capture,player,rhythm]);
@@ -80,7 +99,7 @@ export default function Visualizer({open,capture,status,playing,mode,video,hasVi
   </div>;
   const title=<strong className="track-title" title={track?.title}>{track?.title}</strong>;
   const label=paused?t("Visual in pausa", "Visuals paused"):status==='running'?'Audio live':smart?'Smart Ambient':'Ambient';
-  return <div data-idle={!!mode && idle} className={'vision v'+scene} role="region" aria-label={t("Visualizzatore musicale", "Music visualizer")}>
+  return <div data-idle={!!mode && idle} className="vision" style={{'--light':light} as CSSProperties} role="region" aria-label={t("Visualizzatore musicale", "Music visualizer")}>
     {open && <canvas key={scene} ref={canvas} aria-hidden="true"/>}
     {open && !video && failed && <button type="button" className="visual-failure"
       onClick={()=>setScene(i=>(i+1)%scenes.length)}>
@@ -104,12 +123,12 @@ export default function Visualizer({open,capture,status,playing,mode,video,hasVi
       <button type="button" aria-label={t("Scena precedente", "Previous scene")} onClick={()=>setScene(i=>(i+scenes.length-1)%scenes.length)}>
         <svg viewBox="0 0 24 24"><path d="M15 5L8 12L15 19"/></svg>
       </button>
-      <label className="vision-list">
+      <label className="vision-list" style={{color:labelInk(light)}}>
         <span aria-hidden="true">{String(scene+1).padStart(2,'0')}</span>
         <span aria-live="polite">{scenes[scene]}</span>
         <svg viewBox="0 0 24 24"><path d="M6 9L12 15L18 9"/></svg>
         <select aria-label={t("Scegli scena", "Choose scene")} value={scene} onChange={event=>setScene(Number(event.target.value))}>
-          {scenes.map((name,i)=><option key={name} value={i}>{String(i+1).padStart(2,'0')} · {name}</option>)}
+          {scenes.map((name,i)=><option key={name} value={i} style={{backgroundColor:colors[name],color:labelInk(colors[name])}}>{String(i+1).padStart(2,'0')} · {name}</option>)}
         </select>
       </label>
       <button type="button" aria-label={t("Scena successiva", "Next scene")} onClick={()=>setScene(i=>(i+1)%scenes.length)}>

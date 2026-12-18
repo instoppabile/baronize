@@ -1,7 +1,7 @@
 const {sin,cos,PI,abs,max,hypot}=Math;
 const turn=2*PI;
 type Brush=CanvasRenderingContext2D;
-type Effect=(c:Brush,w:number,h:number,r:number,t:number,bass:number,mid:number,high:number,seconds?:number)=>void;
+type Effect=(c:Brush,w:number,h:number,r:number,t:number,bass:number,mid:number,high:number,seconds:number,still:boolean,music:import('./music.ts').Music)=>void;
 
 function light(c:Brush,x:number,y:number,r:number,color:string){
   const g=c.createRadialGradient(x,y,0,x,y,r);
@@ -114,7 +114,59 @@ function plasmaSprite(rgb:string){
   ctx.fillStyle=glow;ctx.fillRect(0,0,96,96);
   return tile;
 }
-const caldera:Effect=(c,w,h,r,t,b,m,a)=>{
+const eruptionSeed=Math.random()*10000;
+function ejectRocks(c:Brush,r:number,vent:number,time:number,peak=-10){
+  // Reconstruct each burst from its launch time so pause and frame skips preserve trajectories.
+  for(let n=Math.floor(time/6)+1;n>=0 && n>=Math.floor(time/6)-1;n--){
+    const triggered=n>Math.floor(time/6);
+    if(triggered && time-peak>3)continue;
+    let seed=eruptionSeed+(triggered?peak:n)*97;
+    const random=()=>{
+      const value=sin(seed++*73.17)*43758.5453;
+      return value-Math.floor(value);
+    };
+    const age=triggered?time-peak:time-6*n-1-3.5*random();
+    if(age<0 || age>3)continue;
+    const count=2+Math.floor(random()*4);
+    const direct=random()<.32;
+    for(let i=0;i<count;i++){
+      const incoming=direct && i===0;
+      const u=(age-i*.075)/ (1.55+random()*.95);
+      const start=(random()-.5)*.54;
+      const end=incoming?(random()-.5)*.06:(random()-.5)*3.6;
+      const depth=incoming?.99:random()*2.2-1.42;
+      const height=incoming?.36:.52+random()*.86;
+      const radius=.024+random()*.036;
+      const spin=(random()-.5)*15;
+      if(u<=0 || u>=1)continue;
+      const scale=1/(1-depth*u);
+      const x=r*(start+(end-start)*u)*scale;
+      const rise=incoming?vent+.22*r*(1-u):4*r*height;
+      const y=-rise*u*(1-u)*scale;
+      const size=r*radius*scale;
+      c.save();
+      c.globalAlpha=Math.min(1,u*16,(1-u)*(incoming?120:6));
+      c.translate(x,y);
+      c.rotate(spin*u+i);
+      light(c,0,0,size*3.6,'#ff4400');
+      c.beginPath();
+      for(let k=0;k<9;k++){
+        const angle=k*turn/9, d=size*(1+.21*sin(k*57+spin));
+        c.lineTo(d*cos(angle),.78*d*sin(angle));
+      }
+      c.closePath();
+      const core=c.createRadialGradient(-size*.24,0,0,0,0,size);
+      core.addColorStop(0,'#fff7bc');
+      core.addColorStop(.45,'#ffaf18');
+      core.addColorStop(.78,'#ee3905');
+      core.addColorStop(1,'#65130a');
+      c.fillStyle=core;c.fill();
+      c.restore();
+    }
+  }
+}
+
+const caldera:Effect=(c,w,h,r,t,b,m,a,seconds=t,_still,music)=>{
   if(!plasma)plasma=['255,139,22','255,83,6','248,45,3'].map(plasmaSprite);
   const vent=h/2-(h/2-.48*r)/3;
   const span=max(w*.55,1.8*r);
@@ -200,6 +252,7 @@ const caldera:Effect=(c,w,h,r,t,b,m,a)=>{
   c.globalAlpha=1;
   c.globalCompositeOperation='source-over';
 
+  ejectRocks(c,r,vent,seconds,music.eruption);
   // A fixed, irregular skyline masks the base of the fountain.
   c.beginPath();
   c.moveTo(-span,h);
@@ -260,7 +313,7 @@ const glassPalettes=[
 ].map(row=>row.map(hex=>parseInt(hex,16)));
 
 const roseSeed=Math.random()*turn;
-const cathedral:Effect=(c,w,h,r,t,b,m,a,seconds=0)=>{
+const cathedral:Effect=(c,w,h,r,t,b,m,a,seconds=0,_still,music)=>{
   const cycle=seconds/26, index=Math.floor(cycle)%glassPalettes.length;
   const blend=.5-.5*cos(turn*.5*(cycle%1));
   const glass=glassPalettes[index].map((from,i)=>{
@@ -309,9 +362,30 @@ const cathedral:Effect=(c,w,h,r,t,b,m,a,seconds=0)=>{
   const nodes=[];
   for(let i=0;i<9;i++){
     const x=.08+i*.108+.05*sin(phase+i*1.21);
-    nodes.push([x,.082+.062*cos(phase*1.32+i*1.68),.22+.045*sin(i-phase)]);
+    nodes.push([x,.082+.036*music.bands[3]+.062*cos(phase*1.32+i*1.68),.22+.045*sin(i-phase)]);
   }
-  c.rotate(.035*sin(seconds*.14));
+  // Independent rotations keep adjacent rings moving in opposite directions.
+  const spin=seconds*.085+t*.028;
+  // Vary the tangent length at each tip from a cut gem to an oval.
+  function gem(x:number,rx:number,ry:number,round:number){
+    const dx=rx*round,dy=ry*round;
+    c.beginPath();c.moveTo(x+rx,0);
+    c.bezierCurveTo(x+rx,dy,x+dx,ry,x,ry);
+    c.bezierCurveTo(x-dx,ry,x-rx,dy,x-rx,0);
+    c.bezierCurveTo(x-rx,-dy,x-dx,-ry,x,-ry);
+    c.bezierCurveTo(x+dx,-ry,x+rx,-dy,x+rx,0);
+    c.closePath();c.fill();
+  }
+  function scallop(radius:number,lobes:number,depth:number){
+    c.beginPath();
+    for(let i=0;i<lobes*12;i++){
+      const angle=turn*i/(lobes*12),d=radius+depth*cos(lobes*angle);
+      c.lineTo(d*cos(angle),d*sin(angle));
+    }
+    c.closePath();
+  }
+  c.save();
+  c.rotate(-spin);
   for(let j=0;j<12;j++){
     c.rotate(step);
     lancet(.147,.872,.147);
@@ -344,36 +418,53 @@ const cathedral:Effect=(c,w,h,r,t,b,m,a,seconds=0)=>{
 
     // Quatrefoils between the pointed arches.
     c.save();c.rotate(step/2);c.translate(.745,0);
-    c.fillStyle=glass[0];dot(c,0,0,.102);
-    ring(0,.103,.005,gold);
-    c.rotate(-phase*.23);
+    c.rotate((j%2?-1:1)*spin*3.4);
+    const flower=.34+.18*music.bands[4]+.14*music.snare+.34*sin(phase*2.7+j*PI);
+    scallop(.102,4,.013*flower);
+    c.fillStyle=glass[0];c.fill();
+    c.strokeStyle=gold;c.lineWidth=.005;c.stroke();
     for(let k=0;k<4;k++){
-      c.rotate(PI/2);c.fillStyle=glass[k%2?2:4];dot(c,.054,0,.038);
-      ring(.054,.038,.004,glass[3]);
+      c.rotate(PI/2);c.fillStyle=glass[k%2?2:4];
+      gem(.057+.006*flower,.033+.012*flower,.034-.012*flower,.55-.46*flower);
+      c.strokeStyle=glass[3];c.lineWidth=.004;c.stroke();
     }
-    c.fillStyle=glass[5];dot(c,0,0,.022);c.restore();
+    c.fillStyle=glass[5];gem(0,.022,.022,.08+.47*flower);c.restore();
   }
 
-  // Fixed masonry and a counter-rotating inner flower.
-  for(const d of [.876,.893,.951,.962])ring(0,d,.005,gold);
+  c.restore();
+  // The outer diamonds move more slowly than the central flower.
+  c.save();
+  c.rotate(spin*.58);
+  const ripple=.005+.004*music.bands[6]+.005*music.hat+.005*sin(phase*1.9);
+  for(const d of [.876,.893,.951,.962]){
+    scallop(d,12,ripple);
+    c.strokeStyle=gold;c.lineWidth=.005;c.stroke();
+  }
   for(let i=0;i<72;i++){
     c.rotate(turn/72);
     c.fillStyle=glass[i%3===0?5:i%2?2:4];
-    c.beginPath();c.moveTo(.899,0);c.lineTo(.922,-.034);
-    c.lineTo(.945,0);c.lineTo(.922,.034);c.closePath();c.fill();
+    const wave=.5+.5*cos(phase*2.4-i*step*2);
+    gem(.922+ripple*cos((i+1)*step*2),.016+.007*wave,.035-.014*wave,.55*wave);
   }
+  c.restore();
   c.fillStyle=lead;dot(c,0,0,.247);
   ring(0,.244,.006,gold);ring(0,.228,.004,glass[3]);
-  c.rotate(-.16*phase);
+  c.save();
+  c.rotate(spin*1.65);
   for(let i=0;i<12;i++){
-    c.rotate(step);lancet(.047,.222,.036);
+    const open=.35+.3*music.bands[0]+.35*sin(phase*2.2+i*PI);
+    c.rotate(step);lancet(.041,.171+.051*open,.022+.016*open);
     c.fillStyle=glass[i%2?4:2];c.fill();
     c.strokeStyle=glass[5];c.lineWidth=.004;c.stroke();
-    c.fillStyle=glass[3];dot(c,.15+.028*sin(phase*1.4),0,.012);
+    c.fillStyle=glass[3];gem(.117+.045*open,.01+.009*open,.01,.55*open);
   }
   light(c,0,0,.135+.046*b,glass[5]);
-  ring(0,.061,.009,lead);
-  c.fillStyle='#fff3ce';dot(c,0,0,.038+.009*b);
+  const pulse=.5+.5*cos(phase*3.1);
+  scallop(.061,6,.012*pulse);
+  c.fillStyle=lead;c.fill();c.strokeStyle=gold;c.lineWidth=.004;c.stroke();
+  scallop(.038+.009*b,6,.01*pulse);
+  c.fillStyle='#fff3ce';c.fill();
+  c.restore();
 };
 
 const rainSeed=Math.random()*1000;

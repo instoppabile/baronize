@@ -1,7 +1,7 @@
 const {sin,cos,PI,min,max,sqrt}=Math;
 const tau=2*PI;
 type Brush=CanvasRenderingContext2D;
-type Effect=(c:Brush,w:number,h:number,r:number,t:number,b:number,m:number,a:number,s:number,still:boolean)=>void;
+type Effect=(c:Brush,w:number,h:number,r:number,t:number,b:number,m:number,a:number,s:number,still:boolean,music?:import('./music.ts').Music)=>void;
 const ink=(h:number,l=65,a=1)=>'hsla('+h+',93%,'+l+'%,'+a+')';
 function pearl(c:Brush,x:number,y:number,r:number){
   c.beginPath();c.arc(x,y,r,0,tau);c.fill();
@@ -12,171 +12,165 @@ function bloom(c:Brush,x:number,y:number,r:number,h:number,power=.3){
   c.fillStyle=g;c.fillRect(x-r,y-r,r*2,r*2);
 }
 
-// Continuous scanlines remain visible when the figure dissolves.
-function engraving(seed:number){
+// Bake the canvas background into the dots so clipped samples replace, never add to, the field.
+function dotTile(){
   const tile=document.createElement('canvas');
-  tile.width=960;tile.height=720;
+  tile.width=tile.height=768;
   const g=tile.getContext('2d')!;
-  const random=()=>{seed=seed*16807%2147483647;return seed/2147483647;};
-  g.fillStyle='#070916';g.fillRect(0,0,tile.width,tile.height);
-  for(let y=0;y<tile.height;y+=6){
-    g.fillStyle='#454451';g.fillRect(0,y,tile.width,3);
-    for(let x=-15;x<tile.width;){
-      const width=3+Math.floor(random()*8);
-      g.fillStyle=random()<.5?'#fffaf3':'#aaa8b3';
-      g.fillRect(x,y,width,3);
-      x+=width+3+Math.floor(random()*7);
-    }
+  g.fillStyle='#04050b';g.fillRect(0,0,tile.width,tile.height);
+  let seed=137;
+  const rand=()=> (seed=seed*16807%2147483647)/2147483647;
+  const hues=[174,214,267,326];
+  for(let i=0;i<6200;i++){
+    const x=768*rand(),y=768*rand(),radius=1.6+4.4*rand()**1.5;
+    g.fillStyle=ink(hues[Math.floor(rand()*hues.length)],38+rand()*43,.46+rand()*.48);
+    for(const dx of x<6?[0,768]:x>762?[0,-768]:[0])
+      for(const dy of y<6?[0,768]:y>762?[0,-768]:[0])
+        pearl(g,x+dx,y+dy,radius);
   }
   return tile;
 }
-let strips:HTMLCanvasElement[]|undefined;
-const phantom:Effect=(c,w,h,r,t,b,m,a,s,still)=>{
-  if(!strips)strips=[engraving(137),engraving(7919)];
-  const scale=min(w/310,r/100);
-  const phase=s*5.65+t*.19+.22*sin(s*.87);
-  const bob=-2.6*cos(2*phase+.54), nod=2.2*sin(2*phase-.4);
-  const reach=1.6*cos(2*phase-.7);
-  const travel=s*34+t*5;
+
+// Hoof positions traced in the reference sheet's first cell coordinates.
+// Near/far hind, near/far fore. Interpolate through the last-to-first seam.
+const stride=[
+  [90,191,68,181,285,180,275,166],[76,190,73,183,286,174,268,168],
+  [75,190,86,181,280,174,253,167],[100,187,86,188,238,174,209,166],
+  [137,184,111,190,218,162,192,168],[150,191,142,181,178,180,175,161],
+  [173,191,161,182,201,180,193,162],[183,186,171,179,187,177,184,156],
+  [174,181,169,170,176,178,179,154],[167,180,163,168,170,177,174,151],
+  [163,179,155,168,166,178,170,152],[162,178,155,166,163,177,169,150],
+  [162,180,152,169,190,170,183,153],[145,181,171,174,226,157,208,156],
+  [98,180,138,174,245,153,222,155],[67,178,90,175,279,162,232,156],
+  [59,171,75,167,278,169,256,178],[45,164,64,160,272,177,262,177],
+  [52,182,71,175,275,191,252,198],[54,178,70,173,268,191,231,198],
+  [57,175,73,180,262,191,225,198],[64,190,83,179,278,182,223,198],
+  [82,198,105,196,280,181,233,196],[70,194,103,198,278,188,262,184]
+];
+// One body pose per cell: lift, poll pitch, reach, rump shift, shoulder shift, tail lift.
+const bodyPoses=[
+  [0,0,0,0,0,0],[0,-1,1,1,1,1],[-1,-1,2,2,2,3],[-1,0,2,4,3,5],
+  [-2,1,1,6,3,6],[-2,1,0,8,2,5],[-3,0,-1,9,1,4],[-5,1,-2,10,0,1],
+  [-8,3,-3,11,-2,-2],[-9,4,-4,12,-3,-5],[-10,5,-4,13,-4,-7],[-10,5,-4,13,-4,-8],
+  [-9,4,-3,12,-3,-8],[-7,3,-2,9,-2,-6],[-5,2,0,6,0,-4],[-3,1,2,2,2,-1],
+  [-1,0,4,-2,4,2],[0,-1,5,-4,5,4],[1,-1,5,-5,5,5],[2,0,4,-5,4,5],
+  [3,1,3,-4,3,4],[3,2,2,-3,2,3],[2,2,1,-2,1,2],[1,1,0,-1,0,1]
+];
+// Smooth isolated tracking jumps in the feet, including across the loop seam.
+const gallopPoses=stride.map((feet,i)=>feet.map((x,j)=>{
+  const at=(d:number)=>stride[(i+d+stride.length)%stride.length][j];
+  return (at(-2)+4*at(-1)+6*x+4*at(1)+at(2))/16;
+}).concat(bodyPoses[i]));
+let dots:HTMLCanvasElement|undefined;
+const galoppo:Effect=(c,w,h,r,t,b,m,a,s,_still,music)=>{
+  const tile=dots||(dots=dotTile());
+  const scale=min(w/310,r/90);
+  const clock=music?music.beats*.5:s*1.04+t*.065;
+  const phase=clock*tau;
+  // Keep the displacement per frame close to the finer dot spacing.
+  const travel=s*39+t*7+.32*a*sin(s*32)+.45*m*sin(s*7);
+  const grain=.08;
   c.scale(scale,scale);
-  const field=(tile:HTMLCanvasElement,offset:number)=>{
+  const pattern=c.createPattern(tile,'repeat')!;
+  // A reflected sample of the same texture has identical density and brightness.
+  // Offset the rows so the two flows never synchronise across the whole figure.
+  function field(direction:number){
     c.save();
-    c.translate(offset%320,0);
-    c.scale(1/3,max(1/3,.38/scale));
-    c.fillStyle=c.createPattern(tile,'repeat')!;
-    const span=w*1.5/scale+970,height=h*3/scale;
-    c.fillRect(-span,-height,2*span,2*height);
+    c.translate((direction*travel)%(tile.width*grain),direction>0?tile.height*grain*.37:0);
+    c.scale(grain,-direction*grain);
+    c.fillStyle=pattern;
+    const dx=w/(2*scale*grain)+tile.width,dy=h/(scale*grain)+tile.height;
+    c.fillRect(-dx,-dy,2*dx,2*dy);
     c.restore();
-  };
-
-  c.globalAlpha=.22;
-  field(strips[0],still?0:-travel);
-  c.globalAlpha=1;
-  if(still)return;
-
-  c.translate(8,bob);
-  c.lineCap=c.lineJoin='round';
-  // Reuse each path for the coloured glass, diffuse halo and hot edge.
-  const hue=(offset:number)=>offset+24*s+14*sin(.48*s+offset*.035);
-  function neon(offset:number,width=1,opacity=0,depth=1){
-    const color=hue(offset);
-    if(opacity){
-      c.fillStyle=ink(color,46,opacity);
-      c.fill();
-    }
-    for(const [size,light,alpha] of [[11,48,.055],[5,52,.15],[2,56,.48],[.78,79,.98]]){
-      c.lineWidth=size*width;
-      c.strokeStyle=ink(color,light,alpha*depth);
-      c.stroke();
-    }
   }
-  function leg(front:boolean,side:number){
-    c.beginPath();
-    const u=(phase/tau+.5*(side+(front?0:1)))%1;
-    const stance=.41, swing=max(0,(u-stance)/(1-stance));
-    const lift=sin(PI*swing)**2;
-    // Cubic recovery matches both position and velocity at ground contact.
-    const stride=1+2*(swing*swing*(3-2*swing)-u)/stance;
-    const x=front?40:-59;
-    const foot=x+stride*24-(front?9:4)*lift;
-    const y=73-bob-(front?29:22)*lift;
-    const joint=x+.48*(foot-x)+(front?4+21*lift:-12+6*lift);
-    const jy=32-(front?19:13)*lift-.35*bob;
-    const ankle=foot-2-5*lift, ay=y-10+3*lift;
-    // Offset perpendicular to the cannon bone, even in a folded leg.
-    const dx=ankle-joint,dy=ay-jy,length=sqrt(dx*dx+dy*dy);
-    const nx=dy/length,ny=-dx/length;
-    const elbow=x+(front?-4:7)+.21*(foot-x);
-    c.moveTo(x-15,-15);c.quadraticCurveTo(x,-30,x+14,-15);
-    c.quadraticCurveTo(x+15,0,elbow+8,9);
-    c.quadraticCurveTo(elbow+6,15,joint+4,jy-3);
-    c.quadraticCurveTo(joint+6,jy,joint+4*nx,jy+4*ny);
-    c.lineTo(ankle+3*nx,ay+3*ny);c.lineTo(ankle+4,ay-1);
-    c.lineTo(foot+5,y-6);
-    c.lineTo(foot+9,y-4*lift);c.lineTo(foot-3,y);
-    c.lineTo(ankle-3,ay+2);
-    c.lineTo(ankle-3*nx,ay-3*ny);c.lineTo(joint-4*nx,jy-4*ny);
-    c.quadraticCurveTo(joint-6,jy,joint-4,jy-3);
-    c.quadraticCurveTo(elbow-5,16,elbow-8,10);
-    c.quadraticCurveTo(x-19,0,x-15,-15);c.closePath();
-  
-    const tone=(front?205:42)+side*48;
-    neon(tone,.92,side?.22:.42,side?.54:1);
-    c.beginPath();
-    c.moveTo(ankle-3,ay+3);c.lineTo(foot+5,y-6);
-    c.lineTo(foot+9,y-4*lift);c.lineTo(foot-3,y);c.closePath();
-    neon(tone,.62,.65,side?.55:1);
-  }
-  leg(false,1);leg(true,1);
-  // Tail ribbons bend progressively further behind the dock.
-  for(let i=0;i<8;i++){
-    const wave=7*sin(phase-i*.27)+4*sin(2*phase-i*.31);
-    c.beginPath();c.moveTo(-67,-30+i);
-    c.bezierCurveTo(-99,-52+i*2,-106,5+i*4+wave,-149+i*3,-15+i*5+wave);
-    c.bezierCurveTo(-116,11+i*4+wave,-94,-44+i*2,-67,-28+i);
-    neon(316+i*10,.52,.09);
-  }
-  for(let i=0;i<10;i++){
-    const x=77-i*4.6+reach,y=-69+i*i*.29+nod;
-    const wave=4*sin(phase-i*.53);
-    c.beginPath();c.moveTo(x,y+7);
-    c.bezierCurveTo(x-9,y-15,x-27,y+wave,x-45,y-5+wave);
-    c.quadraticCurveTo(x-19,y+15+wave,x,y+7);
-    neon(175+i*11,.52,.17);
-  }
-  // Rounded haunch, saddle dip, withers and continuous crest.
-  c.beginPath();c.moveTo(-81,-12);
-  c.bezierCurveTo(-82,-33,-68,-42,-48,-38);
-  c.bezierCurveTo(-19,-31,-7,-37,12,-40);
-  c.bezierCurveTo(35,-42,45,-84+nod,82+reach,-69+nod);
-  c.lineTo(75+reach,-46+nod);
-  c.bezierCurveTo(59,-32,68,-7,47,5);
-  c.bezierCurveTo(17,24,-22,5,-42,3);
-  c.bezierCurveTo(-65,16,-81,4,-81,-12);c.closePath();
-  c.save();c.clip();c.translate(-8,-bob);
-  c.globalAlpha=.63;field(strips[1],travel);c.restore();
-  const spectrum=c.createLinearGradient(-82,0,85,0);
-  for(let i=0;i<=6;i++)spectrum.addColorStop(i/6,ink(hue(8+i*39),48,.51));
-  c.fillStyle=spectrum;c.fill();
-  for(const size of [10,4,1.25,.48]){
-    c.strokeStyle=spectrum;c.lineWidth=size;c.globalAlpha=min(1,1.6/size);c.stroke();
-  }
-  c.globalAlpha=1;
-  leg(false,0);leg(true,0);
-  // Muscle contours taper into the flank.
-  c.beginPath();c.moveTo(-71,-6);c.bezierCurveTo(-75,-41,-34,-40,-39,-17);
-  c.quadraticCurveTo(-42,-6,-53,0);neon(21,.76);
-  c.beginPath();c.moveTo(-37,-28);c.bezierCurveTo(-12,-19,7,-33,22,-32);
-  c.moveTo(-35,-12);c.quadraticCurveTo(-12,10,19,4);neon(113,.55);
-  c.beginPath();c.moveTo(44,0);c.bezierCurveTo(15,-9,21,-45,42,-30);
-  c.quadraticCurveTo(55,-19,44,0);neon(177,.8,.15);
-  c.beginPath();c.moveTo(22,-37);c.quadraticCurveTo(54,-47,69+reach,-64+nod);
-  c.moveTo(48,-14);c.quadraticCurveTo(48,-38,75+reach,-51+nod);neon(205,.66);
-
+  field(-1);
+  const frame=(clock%1)*stride.length,index=Math.floor(frame);
+  // Periodic cubic B-spline keeps both velocity and acceleration continuous.
+  const f=frame-index,n=stride.length,g=1-f;
+  const pose=gallopPoses[index].map((p,i)=>{
+    const prev=gallopPoses[(index+n-1)%n][i];
+    const q=gallopPoses[(index+1)%n][i];
+    const next=gallopPoses[(index+2)%n][i];
+    return (prev*g**3+p*(4-6*f*f+3*f**3)+q*(4-6*g*g+3*g**3)+next*f**3)/6;
+  });
+  const [bob,nod,reach,rump,shoulder,tail]=pose.slice(8);
+  c.save();
+  c.translate(-160,-121+bob);
+  c.beginPath();
+  c.moveTo(117+rump,123);
+  c.bezierCurveTo(109+rump,103,130+rump,89,158+rump*.65,96);
+  c.bezierCurveTo(217+shoulder,112,213+reach,62+nod,256+reach,55+nod);
+  c.save();
   c.translate(reach,nod);
-  c.rotate(.034*sin(phase*2));
-  // Poll, pricked ears, nasal bridge, lips and curved jaw.
-  c.beginPath();c.moveTo(71,-65);
-  c.lineTo(70,-81);c.quadraticCurveTo(77,-77,80,-69);
-  c.lineTo(84,-69);c.lineTo(91,-82);c.quadraticCurveTo(93,-75,90,-66);
-  c.quadraticCurveTo(102,-63,103,-54);
-  c.lineTo(118,-35);c.quadraticCurveTo(122,-28,115,-26);
-  c.quadraticCurveTo(113,-21,107,-25);
-  c.lineTo(89,-39);c.bezierCurveTo(69,-32,65,-54,76,-59);
-  neon(274,1,.46);
-  c.beginPath();c.moveTo(74,-50);c.quadraticCurveTo(81,-37,91,-47);
-  c.moveTo(97,-51);c.lineTo(107,-37);
-  c.moveTo(108,-30);c.lineTo(116,-27);neon(305,.55);
-  for(const [x,y,size] of [[93,-56,1.8],[112,-33,1.45]]){
-    bloom(c,x,y,7,hue(322),.7);
-    c.fillStyle='#08051b';pearl(c,x,y,size+1);neon(322,.46);
-    c.fillStyle=ink(hue(322),91);pearl(c,x+.5,y-.4,size*.65);
+  c.quadraticCurveTo(257,49,263,44);
+  c.quadraticCurveTo(265,50,263,56);
+  c.lineTo(266,57);c.lineTo(272,47);
+  c.quadraticCurveTo(273,55,270,61);
+  c.quadraticCurveTo(277,66,277,72);
+  c.bezierCurveTo(279,79,284,83,289,90);
+  c.quadraticCurveTo(293,95,287,99);
+  c.lineTo(284,98);c.quadraticCurveTo(281,103,277,98);
+  c.lineTo(275,94);c.lineTo(267,87);
+  c.quadraticCurveTo(258,88,255,80);
+  c.restore();
+  c.quadraticCurveTo(246+reach,83+nod,239+shoulder,111);
+  c.bezierCurveTo(247+shoulder,141,203+shoulder,146,170,133+2*cos(phase));
+  c.quadraticCurveTo(156,127,146+rump,137);
+  c.quadraticCurveTo(121+rump,155,117+rump,123);
+  c.closePath();
+  // Keep the winding clockwise where the locks overlap the neck and rump.
+  for(let i=0;i<7;i++){
+    const wave=sin(phase-i*.55),y=46+i*6+5*wave;
+    const root=256+reach-i*6,crest=57+nod+i*4.4;
+    c.moveTo(root,crest);
+    c.lineTo(root-5,crest+6);
+    c.bezierCurveTo(225-i*4,40+i*7+nod,210-i*4,y+23,182-i*3,y);
+    c.bezierCurveTo(208-i*4,y+13,223-i*4,34+i*7+nod,root,crest);
+    c.closePath();
+    const end=116-tail+i*6+9*cos(phase-i*.45);
+    c.moveTo(129+rump,103);
+    c.lineTo(124+rump,111);
+    c.bezierCurveTo(91,91+i*6+wave*5,85,end-6,29+i*4,end);
+    c.bezierCurveTo(80,end-14,89,84+i*6+wave*5,129,103);
+    c.closePath();
   }
+  // Taper each limb along its own axis, including the pastern and hoof.
+  function segment(x:number,y:number,u:number,v:number,from:number,to:number){
+    const angle=Math.atan2(v-y,u-x),dx=sin(angle),dy=-cos(angle);
+    c.moveTo(x+dx*from,y+dy*from);
+    c.lineTo(u+dx*to,v+dy*to);
+    c.lineTo(u-dx*to,v-dy*to);
+    c.lineTo(x-dx*from,y-dy*from);
+    c.closePath();
+  }
+  for(let i=0;i<4;i++){
+    const hind=i<2,offset=i%2?4:-4;
+    const x=(hind?137+rump:219+shoulder)+offset,y=118;
+    const u=x+(pose[i*2]-x)*(1+.055*b),v=pose[i*2+1]-bob;
+    // Ease into full extension instead of snapping the joint straight.
+    const slack=80**2-(u-x)**2-(v-y)**2;
+    const bend=.41*sqrt((slack+sqrt(slack*slack+1050**2))*.5);
+    const k=(x+u)/2+(hind?-bend:bend),l=(y+v)/2+4;
+    const angle=Math.atan2(v-l,u-k);
+    const ankleX=u-8*cos(angle),ankleY=v-8*sin(angle);
+    const jointX=x+(k-x)*.47+(hind?7:-5),jointY=y+(l-y)*.57;
+    segment(x,y,jointX,jointY,11,7);
+    segment(jointX,jointY,k,l,7,3.8);
+    segment(k,l,ankleX,ankleY,3,1.9);
+    segment(ankleX,ankleY,u,v,2.4,1.8);
+    segment(u,v,u+5*cos(angle),v+5*sin(angle),2.2,3.6);
+    for(const [px,py,radius] of [[jointX,jointY,7],[k,l,3.8],[ankleX,ankleY,3]]){
+      c.moveTo(px+radius,py);c.arc(px,py,radius,0,tau);c.closePath();
+    }
+  }
+  c.restore();
+  c.clip();
+  field(1);
 };
 
 // Tusi couples. Every pearl actually moves on a straight diameter.
-const roulette:Effect=(c,w,h,r,t,b,m,a,s,still)=>{
-  const R=r*.87, p=s+t*.5;
+const roulette:Effect=(c,w,h,r,t,b,m,a,s,still,music)=>{
+  const R=r*(.83+.065*m), p=s+t*.5+.95*(music?.drive??0);
   bloom(c,0,0,r,218+s*3);
   for(let i=0;i<24;i++){
     const q=i*PI/24, x=R*cos(q),y=R*sin(q);
@@ -187,7 +181,7 @@ const roulette:Effect=(c,w,h,r,t,b,m,a,s,still)=>{
   c.globalCompositeOperation='lighter';
   for(let i=0;i<24;i++){
     const q=i*PI/24,d=R*cos(p-q),x=d*cos(q),y=d*sin(q);
-    bloom(c,x,y,r*.11,192+s*3+i*3,.5);
+    bloom(c,x,y,r*(.11+.055*a),192+s*3+i*3,.5);
     c.fillStyle=ink(192+s*3+i*3,78);pearl(c,x,y,r*(.024+b*.012));
   }
 };
@@ -199,7 +193,7 @@ const parallax:Effect=(c,w,h,r,t,b,m,a,s,still)=>{
   c.rotate(.28*sin(s*.4));
   for(let i=0;i<1300;i++){
     const y=i/650-1,u=(i*.618033989%1);
-    const x=still?2*u-1:sin(u*tau+p)*sqrt(1-y*y);
+    const x=still?2*u-1:sin(u*tau+p+.23*m*cos(y*PI))*sqrt(1-y*y);
     c.fillStyle=ink(280+s*3+y*65,74,.82);
     pearl(c,x*R,y*R,max(.75,r*(.005+.002*a)));
   }
@@ -239,66 +233,130 @@ const platinum:Effect=(c,w,h,r,t,b,m,a,s)=>{
   }
 };
 
-const dunes:Effect=(c,w,h,r,t,b,m,a,s)=>{
+const dunes:Effect=(c,w,h,r,t,b,m,a,s,_still,music)=>{
   const hue=14+22*sin(s*.09);
   bloom(c,0,-r*.25,r*1.6,hue,.68);
   c.fillStyle=ink(hue+25,82);pearl(c,0,-r*.27,r*(.32+b*.04));
   for(let i=0;i<32;i++){
     const v=i/31;
+    const wave=.085*b*sin((music?.beats??t)*tau-v*8);
     c.beginPath();
     for(let j=0;j<=96;j++){
       const x=j/96-.5;
-      c.lineTo(x*w,r*(.02+v+.14*sin(x*9+t+v*6)+.07*cos(x*17-s*.4+v*5)));
+      c.lineTo(x*w,r*(.02+v+wave+(.14+.065*m)*sin(x*9+t+v*6)+.07*cos(x*17-s*.4+v*5)));
     }
     c.lineTo(w,h*2);c.lineTo(-w,h*2);c.closePath();
     c.fillStyle=ink(hue-65*v,4+19*(1-v));c.fill();
     c.strokeStyle=ink(hue-45*v,62,.64-v*.5);c.lineWidth=1;c.stroke();
+    if(i%3===0){
+      c.fillStyle=ink(hue+20,80,.08+.65*a);
+      for(let j=0;j<14;j++){
+        const x=((j*.618+i*.171+s*.035)%1)-.5;
+        const y=.02+v+wave+(.14+.065*m)*sin(x*9+t+v*6)+.07*cos(x*17-s*.4+v*5);
+        pearl(c,x*w,r*(y-(.04+.14*a)*(.5+.5*sin(j*9+s*3))),.6+a);
+      }
+    }
   }
 };
 
 const chiffon:Effect=(c,w,h,r,t,b,m,a,s)=>{
   c.globalCompositeOperation='lighter';
   for(let i=0;i<84;i++){
-    const u=i/83-.5,y=u*r, f=sin(t+u*3);
-    c.strokeStyle=ink(326+s*3+u*90,66,.23);c.lineWidth=max(.7,r*.005);
+    const u=i/83-.5,y=u*r, f=sin(t+u*3)+.19*m*sin(u*13+s*2);
+    c.strokeStyle=ink(326+s*3+u*90,66+22*a,.23+.24*a*(.5+.5*cos(u*32-t*5)));c.lineWidth=max(.7,r*.005);
     c.beginPath();c.moveTo(-w*.5,y+r*.3*sin(s*.6));
     c.bezierCurveTo(-w*.21,r*(f*1.5+u),-r*.4,-r*(1+b)*cos(t+u),0,y*.3);
     c.bezierCurveTo(r*.4,r*(1+b)*cos(t+u),w*.21,-r*(f*1.5+u),w*.5,-y-r*.3*sin(s*.6));c.stroke();
   }
 };
 
-const orrery:Effect=(c,w,h,r,t,b,m,a,s)=>{
+const orrery:Effect=(c,w,h,r,t,b,m,a,s,_still,music)=>{
   const hue=40+s*2;
   const inner=.32*r, outer=.58*max(w,h);
   const flatten=max(.52,.98*min(w,h)/max(w,h));
   c.rotate((h>w?PI/2:0)-.36+.14*sin(t*.4));
   for(let i=0;i<10;i++){
     c.rotate(.065+.025*sin(t*.4));
-    const R=inner+(outer-inner)*i/9,q=t*3/(1+i*.36)+i*2.4;
+    const R=inner+(outer-inner)*i/9,q=(t*3+1.6*(music?.drive??0)+.16*m)/(1+i*.36)+i*2.4;
     c.save();c.scale(1,flatten);c.beginPath();c.arc(0,0,R,0,tau);
     c.strokeStyle=ink(hue+i*6,72,.43);c.lineWidth=max(1,r*.005);c.stroke();c.restore();
     const x=R*cos(q),y=flatten*R*sin(q);
-    bloom(c,x,y,r*.13,hue+i*6,.6);
+    bloom(c,x,y,r*(.13+.095*a),hue+i*6,.48+.4*a);
     c.fillStyle=ink(hue+i*6,84);pearl(c,x,y,r*(.016+.014*(i%3)));
   }
-  bloom(c,0,0,r*.42,hue,.82);c.fillStyle=ink(hue,94);pearl(c,0,0,r*(.085+.04*b));
+  bloom(c,0,0,r*.42,hue,.82);c.fillStyle=ink(hue,94);pearl(c,0,0,r*(.085+.04*b+.034*(music?.kick??0)));
 };
 
-const opal:Effect=(c,w,h,r,t,b,m,a,s)=>{
+function opalBubble(initial=false){
+  const life=8+Math.random()*12;
+  const giant=Math.random()<.055;
+  const size=giant?.42+.33*Math.random():.014+.19*Math.random()**2;
+  return {life,age:initial?Math.random()*life:-Math.random()*1.8,
+    u:(Math.random()-.5)*(giant?.77:1),v:(Math.random()-.5)*(giant?.7:1),phase:Math.random()*tau,
+    size,growTime:life*(.38+.6*Math.random()),burst:-1,x:0,y:0,radius:0};
+}
+const opalFields=new WeakMap<Brush,{last:number,time:number,level:number,bubbles:ReturnType<typeof opalBubble>[]}>();
+const opal:Effect=(c,w,h,r,t,b,m,a,s,still)=>{
   c.globalCompositeOperation='lighter';
   const hue=165+(s%180)*2;
-  const count=min(144,Math.ceil(66*max(w,h)/max(1,min(w,h))));
+  const count=min(88,Math.ceil(40*max(w,h)/max(1,min(w,h))));
+  const level=.8*b+.2*m;
+  let field=opalFields.get(c);
+  if(!field || s<field.last){
+    field={last:s,time:0,level,bubbles:[]};
+    opalFields.set(c,field);
+  }
+  const dt=still?0:min(.1,s-field.last);
+  field.last=s;
+  field.time+=dt;
+  // Slow suspended dust behind the bubbles, distinct from the short burst spray.
+  c.save();
+  c.fillStyle=ink(hue,76);
+  for(let i=0;i<count*3;i++){
+    const seed=i*2.39996323,depth=(i*.754877666)%1;
+    const rise=(i*.56984029+field.time*(.006+.012*depth))%1;
+    const x=w*((i*.61803399)%1-.5)+r*.046*sin(seed+field.time*.32);
+    const y=h*(.5-rise);
+    const glow=.5+.5*sin(seed*13+field.time*(.6+depth));
+    c.globalAlpha=(.15+.32*glow+.08*a)*min(1,rise*12,(1-rise)*12);
+    pearl(c,x,y,max(.6,r*.0018)*(1+1.35*depth**3));
+  }
+  c.restore();
+  const hit=dt>0 && level>field.level+.045;
+  field.level+=(level-field.level)*(1-Math.exp(-dt*9));
+  const bubbles=field.bubbles;
+  if(bubbles.length>count)bubbles.length=count;
   for(let i=0;i<count;i++){
-    const cycle=s/(9+11*(i*.414214%1))+(i*.618034%1);
-    const generation=Math.floor(cycle), age=cycle-generation;
-    const fade=min(1,age*5,(1-age)*4);
+    const p=bubbles[i]??(bubbles[i]=opalBubble(true));
+    p.age+=dt;
+    if(p.age<0)continue;
+    // Wait for a rising beat, with a timed swell during quiet passages.
+    if(p.burst<0 && dt && p.age>=p.life && (hit || p.age>p.life+2))p.burst=p.age;
+    const elapsed=p.age-p.burst;
+    if(p.burst>=0 && elapsed>=.09){
+      const d=elapsed-.09;
+      if(d>=1.15){bubbles[i]=opalBubble();continue;}
+      const n=12+Math.floor(p.size*110);
+      for(let j=0;j<n;j++){
+        const angle=p.phase+tau*j/n+.12*sin(j*91);
+        const progress=min(1,d/(.72+.43*cos(j*37)));
+        const distance=p.radius+(p.radius*.55+r*.04)*(1-Math.exp(-5*d))*(1+.55*sin(j*73));
+        c.globalAlpha=(1-progress)**2;
+        c.fillStyle=ink(hue+60,85,.88);
+        pearl(c,p.x+distance*cos(angle),p.y+distance*sin(angle)+r*.05*d*d,
+          max(.65,r*.003)*(1+.5*cos(j*47)));
+      }
+      continue;
+    }
+    const fade=min(1,p.age/1.6);
     c.globalAlpha=fade*fade*(3-2*fade);
-    // Shift each bubble to a new position only while invisible.
-    const seed=i+generation*157, q=i*2.4+s*.14;
-    const x=w*((.5+seed*.754877666%1)%1-.5)+r*.11*cos(q);
-    const y=h*((.5+seed*.569840296%1)%1-.5)+r*(.09*sin(q)+.32*(.5-age));
-    const size=(seed*.324717957+.31)%1;
-    const R=max(2,r*(.012+.206*size*size)*(.72+.28*fade)*(1+.12*sin(i*7+t)+.17*m));
+    const q=p.phase+field.time*.14;
+    const x=p.x=w*p.u+r*.11*cos(q);
+    const y=p.y=h*.91*p.v+r*(.09*sin(q)+.28*(.5-p.age/p.life));
+    const swell=p.burst<0?0:.24*elapsed/.09;
+    const growth=min(1,p.age/p.growTime);
+    const radius=.009+(p.size-.009)*growth*growth*(3-2*growth);
+    const R=p.radius=max(2,r*radius*(1+.09*sin(p.phase+t)+.23*level+swell));
     const g=c.createRadialGradient(x,y,0,x,y,R);
     g.addColorStop(0,ink(hue,34,.02));g.addColorStop(R < 12 ? .68 : .84,ink(hue,46,.13));
     g.addColorStop(.97,ink(hue+60,65,.57));g.addColorStop(1,ink(hue,60,0));
@@ -306,7 +364,7 @@ const opal:Effect=(c,w,h,r,t,b,m,a,s)=>{
   }
 };
 
-const monolith:Effect=(c,w,h,r,t,b,m,a,s)=>{
+const monolith:Effect=(c,w,h,r,t,b,m,a,s,_still,music)=>{
   const hue=215+35*sin(s*.12);
   const dx=w*.89/45,bar=dx*.79;
   bloom(c,0,0,r*1.5,hue,.37);
@@ -314,7 +372,7 @@ const monolith:Effect=(c,w,h,r,t,b,m,a,s)=>{
     const u=(j*.61803399)%1,side=j%2?1:-1;
     const p=(j*.42371+t*(.065+.045*sin(j*9)))%1;
     const x=(u-.5)*w*.96+r*.036*sin(j+t*.56+p*5);
-    const y=side*r*(.16+p*.97+.11*sin(j*73+t*.34));
+    const y=r*(.16+p*.97+.11*sin(j*73+t*.34));
     const size=max(.55,r*.0024)*(.8+.55*cos(j*57));
     const light=sin(PI*p)*(.5+.18*sin(j+t*2)+.22*a);
     const tint=hue+85*u;
@@ -322,7 +380,7 @@ const monolith:Effect=(c,w,h,r,t,b,m,a,s)=>{
     c.fillStyle=ink(tint,78,light);pearl(c,x,y,size);
   }
   for(let i=0;i<45;i++){
-    const u=i/44,x=(i-22)*dx-bar/2,y=r*(.21+(.46+.22*b)*(.5+.5*cos(u*8-t))+.07*sin(i*.7+t));
+    const u=i/44,x=(i-22)*dx-bar/2,y=r*(.13+.62*(music?.columns[i]??b)+.06*(1+cos(u*8-t))+.07*m);
     const g=c.createLinearGradient(0,-y,0,y);
     g.addColorStop(0,ink(hue+u*85,86));g.addColorStop(.07,ink(hue+u*85,55));
     g.addColorStop(.53,ink(hue+20,6));g.addColorStop(1,ink(hue+u*85,36));
@@ -331,13 +389,13 @@ const monolith:Effect=(c,w,h,r,t,b,m,a,s)=>{
   }
 };
 
-const chrysalis:Effect=(c,w,h,r,t,b,m,a,s)=>{
+const chrysalis:Effect=(c,w,h,r,t,b,m,a,s,_still,music)=>{
   c.rotate(s*.09);
   for(let i=377;i>0;i--){
-    const u=sqrt(i/377),q=i*2.39996323+.48*sin(6*u-t);
+    const u=sqrt(i/377),q=i*2.39996323+.48*sin(6*u-t)+.21*m*sin(9*u-t*2);
     c.save();c.rotate(q);c.translate(r*u*.87,0);c.rotate(.7*sin(u*5+t));
-    const d=r*(.016+u*.068)*(1+.25*b);
-    c.fillStyle=ink(95+s*3+u*115,72-u*36,.85);
+    const d=r*(.016+u*.068)*(1+.25*b+.25*b*cos(u*9-(music?.beats??t)*tau));
+    c.fillStyle=ink(95+s*3+u*115,72-u*36+14*a,.85);
     c.beginPath();c.moveTo(-d,0);c.quadraticCurveTo(0,-d,d,0);c.quadraticCurveTo(0,d*.42,-d,0);c.fill();
     c.restore();
   }
@@ -368,7 +426,7 @@ const cascade:Effect=(c,w,h,r,t,b,m,a,s)=>{
   }
 };
 
-const fibre:Effect=(c,w,h,r,t,b,m,a,s)=>{
+const fibre:Effect=(c,w,h,r,t,b,m,a,s,_still,music)=>{
   c.globalCompositeOperation='lighter';
   for(let i=0;i<64;i++){
     const u=i/63, phase=u*4+t*.6, hue=320+s*2+u*68;
@@ -378,8 +436,8 @@ const fibre:Effect=(c,w,h,r,t,b,m,a,s)=>{
     for(let j=-64;j<=64;j++){
       const x=j/64, y=sin(x*4+phase)*(.28+.14*b)+cos(7*x-t+u)*.18+u*.44-.22;
       c.lineTo(x*w/2,r*y);
-      if(j===Math.floor(128*((s*.16+i*.618)%1))-64){
-        c.fillStyle=ink(hue,82,.8);c.fillRect(x*w/2,r*y,r*.009,r*.009);
+      if(j===Math.floor(128*((s*.16+(music?.drive??0)*.16+i*.618)%1))-64){
+        c.fillStyle=ink(hue,82,.55+.45*a);const size=r*(.009+.016*a+.016*(music?.attack??0));c.fillRect(x*w/2,r*y,size,size);
       }
     }
     c.stroke();
@@ -404,7 +462,7 @@ const fjord:Effect=(c,w,h,r,t,b,m,a,s)=>{
   c.fillStyle=ink(hue+4,7);c.fillRect(-w/2,.17*r,w,h);
   for(let j=0;j<135;j++){
     const z=((j/135+s*.026)%1)**2, q=sin(j*128.3+t);
-    c.fillStyle=ink(32+drift*.55+q*18,78,(1-z)*(.46+.22*m));
+    c.fillStyle=ink(32+drift*.55+q*18,78,(1-z)*(.39+.22*m+.37*a*(.5+.5*sin(j*12+s*9))));
     c.fillRect(r*q*(.12+z*.3)-r*.09,r*(.17+z),r*(.18+.1*sin(j*13)),r*(.002+.01*z));
   }
 };
@@ -643,13 +701,14 @@ const moire:Effect=(c,w,h,r,t,b,m,a,s,still)=>{
   }
 };
 
-const vortex:Effect=(c,w,h,r,t,b,m,a,s,still)=>{
+const vortex:Effect=(c,w,h,r,t,b,m,a,s,still,music)=>{
   const edge=sqrt(w*w+h*h)/2, step=max(r*.037,edge/96);
   const count=Math.ceil(edge/step)+1;
   for(let j=0;j<count;j++){
-    const d=(j+.55)*step;
-    const offset=still?0:s*.32+j*.18*sin(t*.4);
-    c.fillStyle=ink(28+s*2+j*3,62+14*sin(j*.7-t));
+    const wave=still?0:sin(j*.32-(music?.beats??t)*tau);
+    const d=(j+.55+.27*b*wave)*step;
+    const offset=still?0:s*.32+j*.18*sin(t*.4)+(j%2?1:-1)*(.35*(music?.drive??0)+.045*m);
+    c.fillStyle=ink(28+s*2+j*3,60+14*sin(j*.7-t)+12*a*(.5+.5*wave));
     c.beginPath();
     for(let i=0;i<24;i++){
       const u=tau*i/24+offset;
@@ -659,6 +718,57 @@ const vortex:Effect=(c,w,h,r,t,b,m,a,s,still)=>{
     c.fill();
   }
 };
+let cheetahSheet:HTMLImageElement | undefined;
+
+// Column gutters in the 780px preview are uneven, especially after pose 01.
+const cheetahEdges=[0,143,271,399,527,655,780];
+const cheetahClocks=new WeakMap<Brush,{last:number,phase:number}>();
+const cheetah:Effect=(c,w,h,r,t,b,m,a,seconds,still,music)=>{
+  c.save();
+  c.globalCompositeOperation='lighter';
+  if(!cheetahSheet && typeof Image!=='undefined'){
+    cheetahSheet=new Image();
+    cheetahSheet.src='/ceetah.png?v=24';
+  }
+  if(cheetahSheet?.complete && cheetahSheet.naturalWidth){
+    // Start at pose 01 after loading. Never skip poses to catch up after a stall.
+    let clock=cheetahClocks.get(c);
+    if(!clock || seconds<clock.last){
+      clock={last:seconds,phase:0};
+      cheetahClocks.set(c,clock);
+    }
+    const fps=max(18,min(36,(music?.bpm ?? 60)*.3));
+    if(!still) clock.phase=(clock.phase+min(1,(seconds-clock.last)*fps))%24;
+    clock.last=seconds;
+    const frame=Math.floor(clock.phase+1e-8)%24;
+    const col=frame%6, row=Math.floor(frame/6);
+    const unit=cheetahSheet.naturalWidth/780;
+    const sx=Math.round(cheetahEdges[col]*unit);
+    const sw=Math.round(cheetahEdges[col+1]*unit)-sx;
+    const sh=cheetahSheet.naturalHeight/4;
+    // All numbers sit above the artwork. Use one scale for every pose.
+    const sy=Math.round((row+.24)*sh);
+    const height=Math.floor((row+1)*sh)-sy;
+    const zoom=.675*min(w/(143*unit),h/sh);
+    // Fine soil lifts behind the paws and drifts independently of stride speed.
+    const size=sh*zoom;
+    for(let i=1;i<=320;i++){
+      const grain=(i*137%331)/331;
+      const age=(i*.618034+seconds/(1.6+grain*1.3))%1;
+      const lift=(i*79%337)/337;
+      const source=i%3===0?.34:-.08;
+      const x=source+.16*sin(i*31)-age*(.66+.78*grain);
+      const y=.238+.019*sin(i*17)-age*(.12+.32*lift*lift)+.14*age*age
+        +.025*age*sin(i+seconds*2);
+      const fade=min(1,age*12)*(1-age)*(1-age);
+      c.fillStyle=ink(26+grain*16,58+lift*22,fade*(.24+.38*grain+.12*b));
+      pearl(c,x*size,y*size,max(.35,size*(.00065+.00165*grain*grain)));
+    }
+    c.drawImage(cheetahSheet,sx,sy,sw,height,-sw*zoom/2,-sh*zoom*.31,sw*zoom,height*zoom);
+  }
+  c.restore();
+};
+
 export const kineticScenes=[
   {name:'Cascade',draw:cascade},
   {name:'Fibre',draw:fibre},
@@ -670,7 +780,7 @@ export const kineticScenes=[
   {name:'Knot',draw:knot},
   {name:'Moiré',draw:moire,illusion:true},
   {name:'Vortex',draw:vortex,illusion:true},
-  {name:'Phantom Trot',draw:phantom,illusion:true},
+  {name:'Phantom Gallop',draw:galoppo,illusion:true,freezeFrame:true},
   {name:'Roulette',draw:roulette,illusion:true},
   {name:'Parallax',draw:parallax,illusion:true},
   {name:'Platinum',draw:platinum},
@@ -679,5 +789,6 @@ export const kineticScenes=[
   {name:'Orrery',draw:orrery},
   {name:'Opal',draw:opal},
   {name:'Monolith',draw:monolith},
-  {name:'Chrysalis',draw:chrysalis}
+  {name:'Chrysalis',draw:chrysalis},
+  {name:'Cheetah',draw:cheetah,freezeFrame:true}
 ];

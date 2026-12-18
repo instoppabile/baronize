@@ -13,6 +13,8 @@ header img{width:3.3vw;vertical-align:middle;margin-right:.65vw}
 aside small{font-size:1.25vw;color:#bbbfcf;letter-spacing:.03vw}
 main{position:absolute;left:7%;right:7%;top:17%}
 #remoteDebug{position:absolute;right:0;top:-12vh;font-size:1.3vw;border-radius:2vw}
+#pointerMode{position:absolute;right:17vw;top:-12vh;height:auto;font-size:1.3vw}
+#pointerMode[aria-pressed=true]{background:#ffdc26;color:#111}
 h1{font-size:3.35vw;margin:0 0 2vw;letter-spacing:-.14vw}
 h1:after{content:'.';color:#ffdc26}
 form{display:flex;align-items:center}
@@ -85,10 +87,9 @@ export const tvInput = String.raw`
   function remoteCode(e){return codes[e.key]||codes[e.code]||e.keyCode||e.which;}
   if(/[?&]debugRemote=1(&|$)/.test(location.search)){
     diagnostic=document.createElement('div');
-    diagnostic.style.cssText='position:fixed;top:2%;left:2%;z-index:9999;background:#111;color:#ffdc26;padding:1vw;pointer-events:none';
+    diagnostic.style.cssText='position:fixed;top:2%;left:2%;z-index:9999;background:#111;color:#ffdc26;padding:1vw;font-size:1.2vw;pointer-events:none';
     reportInput();
     document.body.appendChild(diagnostic);
-    window.addEventListener('mousemove',function(){moves++;reportInput();},true);
   }
   window.addEventListener('keydown',function(e){
     var k=remoteCode(e);
@@ -103,7 +104,56 @@ export const tvInput = String.raw`
     if(!held[k]&&!e.isComposing&&!e.defaultPrevented)command(k,e);
     delete held[k];
   },true);
-  window.addEventListener('blur',function(){held={};},true);
+  var pointerButton=el('pointerMode'),steering=false,px,py,dx=0,dy=0,lastStep=0,lastMove=0,pressTime=0;
+  pointerButton.onclick=function(e){
+    steering=!steering;
+    pointerButton.setAttribute('aria-pressed',String(steering));
+    pointerButton.textContent=steering?(english?'Use cursor':'Usa cursore'):(english?'Remote mode':'Modalità telecomando');
+    q.readOnly=linkInput.readOnly=steering;
+    if(steering){
+      document.documentElement.classList.add('tvRemote');
+      px=e.clientX;py=e.clientY;dx=dy=lastStep=0;
+      focus(q);
+      try{
+        var root=document.documentElement;
+        if(root.requestPointerLock){
+          var lock=root.requestPointerLock();
+          if(lock&&lock.catch)lock.catch(function(){});
+        }
+      }catch(ignore){}
+    }else{
+      if(document.pointerLockElement&&document.exitPointerLock)document.exitPointerLock();
+      document.documentElement.classList.remove('tvRemote');
+    }
+  };
+  window.addEventListener('mousemove',function(e){
+    if(diagnostic){moves++;reportInput();}
+    if(!steering||pressTime)return;
+    var now=Date.now(),x=e.clientX,y=e.clientY;
+    if(now-lastMove>220)dx=dy=0;
+    dx+=document.pointerLockElement?e.movementX:(e.movementX||x-px);
+    dy+=document.pointerLockElement?e.movementY:(e.movementY||y-py);
+    px=x;py=y;lastMove=now;
+    if(now-lastStep<180){dx=dy=0;return;}
+    if(Math.max(Math.abs(dx),Math.abs(dy))<3)return;
+    var direction=Math.abs(dx)>Math.abs(dy)?(dx<0?37:39):(dy<0?38:40);
+    dx=dy=0;lastStep=now;
+    command(direction,e);
+  },true);
+  window.addEventListener('mousedown',function(e){
+    if(!steering||e.button!==0)return;
+    pressTime=Date.now();e.preventDefault();
+  },true);
+  var longPress=false;
+  window.addEventListener('mouseup',function(){
+    longPress=!!pressTime&&Date.now()-pressTime>650;pressTime=0;
+  },true);
+  window.addEventListener('click',function(e){
+    if(!steering||e.isTrusted===false||e.button!==0)return;
+    e.preventDefault();e.stopImmediatePropagation();
+    command(longPress?27:13,e);longPress=false;
+  },true);
+  window.addEventListener('blur',function(){held={};pressTime=0;},false);
 `;
 export const remote = String.raw`
   var english=document.documentElement.lang==='en', q=el('q'), keys=el('keys'), menu=el('menu');

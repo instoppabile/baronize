@@ -23,3 +23,21 @@ test('ambient evolves across phrases with bounded, coherent spectrum data', () =
   sample(0, bins, fft);
   assert.deepEqual(bins, before, 'a paused ambient signal does not evolve');
 });
+
+test('both ambient modes sustain motion between distinct beat accents', () => {
+  for (const smart of [false, true]) {
+    const sample = createAmbient(() => 0);
+    const bins = new Uint8Array(8), fft = new Float32Array(8);
+    let sum = 0, peaks = 0, previous = 0;
+    for (let frame = 0; frame < 600; frame++) {
+      const time = frame / 60;
+      const sync = smart ? {time, beat: time * 2, bpm: 120, running: true} : undefined;
+      const {bass} = sample(1 / 60, bins, fft, sync);
+      if (bass > previous + .3) peaks++;
+      sum += bass;
+      previous = bass;
+    }
+    assert.ok(sum / 600 > .28);
+    assert.ok(peaks >= 19);
+  }
+});

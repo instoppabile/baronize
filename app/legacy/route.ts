@@ -99,6 +99,7 @@ export function GET(request: Request) {
       <h1>${t('Cerca su YouTube','Search YouTube')}</h1>
       <form id="search"><input id="q" maxlength="120" placeholder="${t('Titolo o artista','Title or artist')}" autocomplete="off">
       <button type="button" id="typeQ" aria-label="${t('Tastiera','Keyboard')}">⌨</button><button class="go" id="find">${t('Cerca','Search')}</button>
+      <button type="button" id="pointerMode" aria-pressed="false">${t('Modalità telecomando','Remote mode')}</button>
       <a id="remoteDebug" href="${debugHref}">${debugging ? t('Chiudi debug','Close debug') : t('Debug telecomando','Remote debug')}</a></form>
       <div id="suggest"></div><div class="rail" id="results" aria-live="polite"></div>
       <div id="homeVideos">
