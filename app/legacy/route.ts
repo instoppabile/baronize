@@ -109,10 +109,12 @@ export function GET(request: Request) {
   .archive{border-top:1px solid #333438;padding-top:34px}
   .archive p{margin:0 0 15px}
   #results:not(:empty){padding:12px 0 25px}
-  #recent,#results{margin:0 -.8%}
+  #myVideos,#recent,#results{margin:0 -.8%}
   .card{width:23.4%;margin:.8%;vertical-align:top;text-align:left;background:#191a1d;border:1px solid #393a3e;padding:12px;overflow:hidden}
   .card img{width:100%;display:block;margin-bottom:12px;border-radius:6px}
-  .card span,.card small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .card span,.card small{display:block;overflow:hidden;text-overflow:ellipsis}
+  .card span{white-space:normal;overflow-wrap:break-word}
+  .card small{white-space:nowrap}
   small{color:#b7b9bf;margin-top:5px;font-weight:400}
   .card:focus,.card:hover:not(:disabled){border-color:#d5fb75;background:#252b1c;color:white}
   nav{text-align:center;margin:24px 0}nav button{margin:6px}#page{margin:0 10px}
@@ -221,6 +223,12 @@ export function GET(request: Request) {
         <article><b>03 / COMMUNITY</b><h3>Scopri cosa ascoltano gli altri.</h3><p>Scegli una copertina qui sotto. Anche i video che apri entrano nella selezione condivisa.</p></article>
       </div>
     </section>
+    <section class="archive" aria-labelledby="myVideosTitle">
+    <h2 id="myVideosTitle">I miei video<span class="end">.</span></h2>
+    <p>I video aggiunti da link o ricerca su questo browser.</p>
+    <div id="myVideos" aria-live="polite"></div>
+    <nav id="myNav" aria-label="Pagine dei miei video" hidden><button id="myPrev">Precedente</button> <span id="myPage"></span> <button id="myNext">Successiva</button></nav>
+    </section>
     <section class="archive"><div class="label">02 / LA SELEZIONE DI TUTTI</div>
     <h2>Ultimi video della community<span class="end">.</span></h2>
     <p id="notice" role="status"></p><div id="recent" aria-live="polite"></div>
@@ -265,6 +273,8 @@ const client = String.raw`
     x.send(data?JSON.stringify(data):null);
   }
   var frame=el('video'), play=el('play'), player, timer, loading=false, current=1, serial=0;
+  var myKey='baronize:my-videos', myItems=[], myPage=1, pageSize=20;
+  var titles=Object.create(null);
   var selected='', list='', advance, probe, trackIndex=-1;
   function options(id,raw){
     var query=(raw.split('#')[0].split('?')[1]||'');
@@ -527,7 +537,7 @@ const client = String.raw`
     player=null;el('slot').textContent='';el('watch').hidden=true;
   }
   el('close').onclick=function(e){e.preventDefault();clear();el('v').focus();};
-  function watch(id,raw,single){
+  function watch(id,raw,single,remember){
     var suffix=single?'':options(id,raw||'');
     clear();el('invalid').hidden=true;el('watch').hidden=false;
     frame=document.createElement('iframe');frame.id='video';frame.title='Video YouTube';
@@ -537,7 +547,9 @@ const client = String.raw`
     frame.src='https://www.youtube-nocookie.com/embed/'+id+'?autoplay=1&controls=1&playsinline=1&enablejsapi=1&origin='+encodeURIComponent(location.protocol+'//'+location.host)+suffix;
     el('slot').appendChild(frame);window.scrollTo(0,0);start();frame.focus();
     if(single)return;
-    request('recent',{link:'https://youtu.be/'+id+(suffix?'?'+suffix.slice(1):'?start_radio=0')},function(error){
+    var link=historyLink(id,suffix);
+    if(remember)saveMyVideo(link);
+    request('recent',{link:link},function(error){
       el('notice').textContent=error?'Archivio non aggiornato.':'';
       if(!error)recent(1);
     });
@@ -545,9 +557,30 @@ const client = String.raw`
   el('link').onsubmit=function(e){
     var value=el('v').value.trim(), id=value?parse(value):'${sample}';
     if(!id)return;
-    e.preventDefault();watch(id,value);
+    e.preventDefault();watch(id,value,false,!!value);
   };
-  function card(box,item){
+  function historyLink(id,suffix){
+    return 'https://www.youtube.com/watch?v='+id+(suffix?suffix.replace('&listType=playlist',''):'&start_radio=0');
+  }
+  function saveMyVideo(link){
+    myItems=myItems.filter(function(item){
+      var id=parse(item.link);
+      return historyLink(id,options(id,item.link))!==link;
+    });
+    myItems.unshift({link:link,addedAt:new Date().toISOString()});
+    myItems=myItems.slice(0,100);
+    try{localStorage.setItem(myKey,JSON.stringify(myItems));}catch(e){}
+    myVideos(1);
+  }
+  function myVideos(page){
+    var pages=Math.max(1,Math.ceil(myItems.length/pageSize));
+    myPage=Math.max(1,Math.min(pages,page));
+    renderCards(el('myVideos'),myItems.slice((myPage-1)*pageSize,myPage*pageSize),'Nessun video personale.');
+    el('myNav').hidden=pages===1;
+    el('myPage').textContent='Pagina '+myPage+' di '+pages;
+    el('myPrev').disabled=myPage<=1;el('myNext').disabled=myPage>=pages;
+  }
+  function card(box,item,fromSearch,missing){
     var id=parse(item.videoId||item.link||'');
     if(!id)return;
     var button=document.createElement('button'),img=document.createElement('img');
@@ -555,14 +588,29 @@ const client = String.raw`
     button.type='button';button.className='card';img.alt='';
     img.src='https://i.ytimg.com/vi/'+id+'/mqdefault.jpg';
     img.onerror=function(){img.hidden=true;};
-    title.textContent=(item.title||id);
+    if(item.title)titles[id]=item.title;
+    title.textContent=titles[id]||'Video YouTube';
+    if(!titles[id]){
+      if(!missing[id])missing[id]=[];
+      missing[id].push(title);
+    }
     sub.textContent=item.channel||new Date(item.addedAt).toLocaleString('it-IT');
     button.appendChild(img);button.appendChild(title);button.appendChild(sub);
-    button.onclick=function(){watch(id,item.link);};box.appendChild(button);
+    button.onclick=function(){watch(id,item.link,false,fromSearch);};box.appendChild(button);
   }
-  function renderCards(box,items,message){
-    box.textContent='';items.forEach(function(item){card(box,item);});
+  function renderCards(box,items,message,fromSearch){
+    var missing=Object.create(null);
+    box.textContent='';items.forEach(function(item){card(box,item,fromSearch,missing);});
     if(!box.firstChild)box.textContent=message;
+    var ids=Object.keys(missing);
+    if(ids.length)request('titles?ids='+encodeURIComponent(ids.join(',')),null,function(error,data){
+      if(error||!data.titles)return;
+      ids.forEach(function(id){
+        if(typeof data.titles[id]!=='string')return;
+        titles[id]=data.titles[id];
+        missing[id].forEach(function(title){title.textContent=titles[id];});
+      });
+    });
   }
   function recent(page){
     var token=++serial, box=el('recent');
@@ -584,15 +632,24 @@ const client = String.raw`
     request('search',{query:q,filters:{}},function(error,data){
       el('find').disabled=false;
       if(error){box.textContent=error;return;}
-      renderCards(box,data.results,'Nessun risultato.');
+      renderCards(box,data.results,'Nessun risultato.',true);
       if(box.firstElementChild)box.firstElementChild.focus();
     });
   };
   el('prev').onclick=function(){recent(current-1);};
   el('next').onclick=function(){recent(current+1);};
   el('refresh').onclick=function(){recent(current);};
+  el('myPrev').onclick=function(){myVideos(myPage-1);};
+  el('myNext').onclick=function(){myVideos(myPage+1);};
+  try{
+    var saved=JSON.parse(localStorage.getItem(myKey)||'[]');
+    if(Array.isArray(saved))myItems=saved.filter(function(item){
+      return item&&typeof item.link==='string'&&parse(item.link)&&typeof item.addedAt==='string'&&isFinite(Date.parse(item.addedAt));
+    }).slice(0,100);
+  }catch(e){}
   el('visual').hidden=false;el('extra').hidden=false;
   if(frame)start();
+  myVideos(1);
   recent(1);
 })();
 `;

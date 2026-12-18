@@ -12,7 +12,10 @@ export async function sharedEmbedHistory(request: Request): Promise<Response> {
     if (!binding) throw Error('Binding EMBED_HISTORY mancante');
     return binding.get(binding.idFromName('community')).fetch(request);
   }
-  if (request.method === 'GET') return Response.json(embedHistory().page(Number(new URL(request.url).searchParams.get('page') ?? 1)));
+  if (request.method === 'GET') {
+    const { searchParams } = new URL(request.url);
+    return Response.json(embedHistory().page(Number(searchParams.get('page') ?? 1), Number(searchParams.get('pageSize'))));
+  }
   const { link } = await request.json();
   return Response.json(embedHistory().add(link), { status: 201 });
 }

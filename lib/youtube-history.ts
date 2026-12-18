@@ -12,10 +12,13 @@ export class EmbedHistory {
     this.entries = [entry, ...this.entries.filter(item => item.link !== entry.link)].slice(0, 100);
     return { ...entry };
   }
-  page(requested = 1) {
-    const total = this.entries.length, pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  page(requested = 1, requestedSize = PAGE_SIZE) {
+    const size = Number.isSafeInteger(requestedSize) && requestedSize > 0
+      ? Math.min(requestedSize, PAGE_SIZE)
+      : PAGE_SIZE;
+    const total = this.entries.length, pages = Math.max(1, Math.ceil(total / size));
     const page = Math.min(pages, Math.max(1, Number.isSafeInteger(requested) ? requested : 1));
-    return { items: this.entries.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(item => ({ ...item })), page, pages, total };
+    return { items: this.entries.slice((page - 1) * size, page * size).map(item => ({ ...item })), page, pages, total };
   }
 }
 declare global { var baronizeEmbeds: EmbedHistory | undefined; }

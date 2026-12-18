@@ -1,15 +1,33 @@
 'use client';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import Visualizer from './Visualizer';
-import RecentEmbeds from './RecentEmbeds';
+import RecentEmbeds, { MyVideos } from './RecentEmbeds';
 
 import YouTubeInput from './YouTubeInput';
 import { AudioCapture, captureError, isFirefox, tabCaptureOptions, type AudioStatus } from '../lib/audio-capture.ts';
 import IptvPlayer from './IptvPlayer';
 import YouTubeRadioPlayer from './YouTubeRadioPlayer';
 import { youtubeSource, type YouTubeSource } from '../lib/youtube.ts';
+import { EmbedHistory, type EmbedEntry } from '../lib/youtube-history.ts';
 type ExperienceProps = { initialTab?: 'youtube'; csrf?: never } | { initialTab: 'iptv'; csrf: string };
 const DEFAULT_YOUTUBE_LINK = 'https://youtu.be/DlhWPVJNAOo?si=mxnHNejxiNeM0X-h';
+const MY_VIDEOS_KEY = 'baronize:my-videos';
+
+function readMyVideos(): EmbedHistory {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(MY_VIDEOS_KEY) ?? '[]');
+    if (Array.isArray(stored)) {
+      return new EmbedHistory(stored.filter((entry): entry is EmbedEntry =>
+        entry && typeof entry.link === 'string' && youtubeSource(entry.link) !== null &&
+        typeof entry.addedAt === 'string' && Number.isFinite(Date.parse(entry.addedAt))
+      ));
+    }
+  } catch {
+    // The local archive can still work for this session if storage is unavailable.
+  }
+  return new EmbedHistory();
+}
+
 export default function Experience({csrf = '', initialTab = 'youtube'}:ExperienceProps) {
   const tab = initialTab;
   const [audioStatus,setAudioStatus]=useState<AudioStatus>('idle');
@@ -19,12 +37,45 @@ export default function Experience({csrf = '', initialTab = 'youtube'}:Experienc
 
   useEffect(()=>{setFirefox(isFirefox(navigator.userAgent));},[]);
   const [recentVersion,setRecentVersion]=useState(0);
+  const [myVideos, setMyVideos] = useState(() => new EmbedHistory());
+  useEffect(() => {
+    if (tab === 'youtube') setMyVideos(readMyVideos());
+  }, [tab]);
   const [link,setLink]=useState(''),[yt,setYt]=useState<YouTubeSource|null>(null),[error,setError]=useState(''),[capturing,setCapturing]=useState(false),[busy,setBusy]=useState(false);
   const capture=useRef<AudioCapture|null>(null),mounted=useRef(true);
   function stopCapture(){capture.current?.stop();if(mounted.current){setCapturing(false);}}
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;capture.current?.stop();};},[]);
   useEffect(()=>{if(tab!=='iptv')return;const timer=setInterval(()=>{void fetch('/api/auth/me',{cache:'no-store'}).then(r=>{if(r.status===401)location.assign('/login');}).catch(()=>{});},60000);return()=>clearInterval(timer);},[tab]);
-  function selectYoutube(value:string, remember=true){const id=youtubeSource(value);if(!id){setError('Inserisci un link YouTube valido.');return;}setError('');setYt(id);setLink(id.watchUrl);if(remember)void fetch('/api/youtube/recent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({link:id.watchUrl}),credentials:'omit',cache:'no-store'}).then(response=>{if(response.ok && mounted.current)setRecentVersion(version=>version+1);}).catch(()=>{});}
+  function selectYoutube(value: string, remember = true) {
+    const source = youtubeSource(value);
+    if (!source) {
+      setError('Inserisci un link YouTube valido.');
+      return;
+    }
+    setError('');
+    setYt(source);
+    setLink(source.watchUrl);
+    if (!remember) return;
+
+    const history = new EmbedHistory(myVideos.snapshot());
+    history.add(source.watchUrl);
+    setMyVideos(history);
+    try {
+      localStorage.setItem(MY_VIDEOS_KEY, JSON.stringify(history.snapshot()));
+    } catch {
+      // The in-memory archive remains available for this session.
+    }
+
+    void fetch('/api/youtube/recent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ link: source.watchUrl }),
+      credentials: 'omit',
+      cache: 'no-store',
+    }).then(response => {
+      if (response.ok && mounted.current) setRecentVersion(version => version + 1);
+    }).catch(() => {});
+  }
   function loadYoutube(e:FormEvent){e.preventDefault();selectYoutube(link.trim() || DEFAULT_YOUTUBE_LINK,!!link.trim());}
   async function connectAudio(){
     if(busy)return;
@@ -59,6 +110,7 @@ export default function Experience({csrf = '', initialTab = 'youtube'}:Experienc
       </ol>
       <div className="experience-audio-note"><span className="audio-note-icon" aria-hidden="true">↗</span><div><h3>La musica resta nella tua scheda.</h3><p>Per un visual reattivo, premi Collega audio e condividi l’audio di questa scheda da un browser compatibile. Puoi aprire il visualizer anche prima di collegarlo.</p></div><span className="audio-privacy"><i aria-hidden="true"/>Nessun audio registrato o inviato al server</span></div>
     </section>
+    <MyVideos history={myVideos} onSelect={source=>selectYoutube(source.watchUrl,false)}/>
     <RecentEmbeds version={recentVersion} onSelect={source=>selectYoutube(source.watchUrl,false)}/></>}
     <footer><span>baronize®</span><p>Fatto per ascoltare. Disegnato per perderti.</p><span>VOLUME UP. WORLD OFF. ↗</span></footer></main>;
 }
