@@ -156,6 +156,12 @@ export function GET(request: Request) {
     .cinema.split #watch{right:0;bottom:48%}
     .cinema.split #visual{top:52%;left:0}
   }
+  .cinema.idle,.cinema.idle *{cursor:none!important}
+  .cinema.idle header,.cinema.idle .tools{display:none}
+  .cinema.idle #watch{top:0}
+  .cinema.idle #video{pointer-events:none}
+  .cinema.idle.split #visual{top:0}
+  @media(max-width:600px){.cinema.idle.split #visual{top:52%}}
   </style></head><body>
   <header><a class="brand" href="/legacy"><b>b.</b>baronize<sup>®</sup></a>
     <span class="tag motto">SOUND. VISION. YOU.</span><span class="tag"><i class="dot"></i>TV LEGACY</span>
@@ -386,6 +392,37 @@ const client = String.raw`
       if(playing)player.pauseVideo();else player.playVideo();
     }catch(e){if(frame)frame.focus();}
   };
+  var idleTimer=0, asleep=false, lastControl=null;
+  function hideCinemaBar(){
+    if(!expanded||asleep)return;
+    var focused=document.activeElement;
+    lastControl=bar.contains(focused)||el('stage').contains(focused)?focused:pause;
+    // Keep remote key events in this document while the iframe is idle.
+    if(frame&&focused===frame)frame.blur();
+    asleep=true;
+    document.body.classList.add('idle');
+  }
+  function cinemaInput(e){
+    if(!expanded)return;
+    clearTimeout(idleTimer);
+    idleTimer=setTimeout(hideCinemaBar,10000);
+    if(!asleep)return;
+    asleep=false;
+    document.body.classList.remove('idle');
+    if(e&&e.type==='keydown'){
+      var code=e.keyCode;
+      (lastControl&&!lastControl.disabled?lastControl:pause).focus();
+      // The first OK wakes the controls without toggling playback.
+      if(code===13||code===32||(code>=37&&code<=40)){
+        e.preventDefault();e.stopImmediatePropagation();
+      }
+    }else if(e&&e.type==='click'){
+      e.preventDefault();e.stopImmediatePropagation();
+    }
+  }
+  ['mousemove','pointermove','mousedown','touchstart','click','keydown','wheel'].forEach(function(type){
+    document.addEventListener(type,cinemaInput,true);
+  });
   function setVisuals(enabled){
     if(enabled&&el('stage').hidden)el('visualToggle').click();
     enabled=enabled&&!el('stage').hidden;
@@ -440,7 +477,7 @@ const client = String.raw`
   document.addEventListener('webkitfullscreenerror',screenDenied);
   function exitFull(){
     if(!expanded)return;
-    expanded=false;
+    expanded=false;clearTimeout(idleTimer);asleep=false;lastControl=null;
     if(cinemaOwnsScreen)releaseScreen();
     document.body.className='';bar.hidden=true;
     document.documentElement.style.overflow=oldOverflow;
@@ -478,6 +515,7 @@ const client = String.raw`
     expanded=true;bar.hidden=false;
     enterScreen();
     setVisuals(false);
+    cinemaInput();
     try{transport(player.getPlayerState()===1);}catch(e){transport(playing);}
     pause.focus();
   };
