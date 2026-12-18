@@ -101,7 +101,21 @@ const helix:Effect=(c,w,h,r,t,b,m,a,seconds=0)=>{
   }
 };
 
+// Reuse soft plasma gradients across all jets, including on legacy TVs.
+let plasma:HTMLCanvasElement[]|undefined;
+function plasmaSprite(rgb:string){
+  const tile=document.createElement('canvas');
+  tile.width=tile.height=96;
+  const ctx=tile.getContext('2d')!;
+  const glow=ctx.createRadialGradient(48,48,0,48,48,48);
+  for(const [stop,alpha] of [[0,1],[.22,.81],[.48,.35],[.75,.065],[1,0]]){
+    glow.addColorStop(stop,'rgba('+rgb+','+alpha+')');
+  }
+  ctx.fillStyle=glow;ctx.fillRect(0,0,96,96);
+  return tile;
+}
 const caldera:Effect=(c,w,h,r,t,b,m,a)=>{
+  if(!plasma)plasma=['255,139,22','255,83,6','248,45,3'].map(plasmaSprite);
   const vent=h/2-(h/2-.48*r)/3;
   const span=max(w*.55,1.8*r);
   c.translate(0,vent);
@@ -152,9 +166,10 @@ const caldera:Effect=(c,w,h,r,t,b,m,a)=>{
       const u=k/15;
       const x=root*(1+.44*u)+u*(.038*sin(j+t*2)+.019*sin(11*u-t*5+j));
       const y=-u*height;
-      c.globalAlpha=(1-u)*.55;
-      c.fillStyle=k<4?'#ff8b16':k<9?'#ff5306':'#f82d03';
-      dot(c,x*r,y*r,r*(.053-.046*u)*(.9+.16*sin(j+9*u-t*7)));
+      const size=r*(.053-.046*u)*(.9+.16*sin(j+9*u-t*7));
+      const rx=size*(1.85+.22*sin(j+u*7)), ry=size*(2.5+.45*cos(j-t*2+u*5));
+      c.globalAlpha=(1-u)*.49;
+      c.drawImage(plasma[k<4?0:k<9?1:2],x*r-rx,y*r-ry,2*rx,2*ry);
     }
   }
   for(let i=1;i<=520;i++){
@@ -258,6 +273,25 @@ const cathedral:Effect=(c,w,h,r,t,b,m,a,seconds=0)=>{
   c.scale(r,r);
   c.lineJoin='round';
   light(c,0,0,1.42,glass[1]);
+  // Keep the dust behind the stonework and tint it with the current panes.
+  c.save();
+  c.globalCompositeOperation='lighter';
+  for(let i=0;i<320;i++){
+    const seed=i*2.39996323+roseSeed, depth=i*.754877666%1;
+    const angle=seed+seconds*(.012+.023*depth)+.032*sin(seed*7+seconds*.35);
+    const distance=.992+.88*depth*depth+.023*sin(i*17+seconds*.52);
+    const x=distance*cos(angle),y=distance*sin(angle);
+    const shimmer=.5+.5*sin(i*13+seconds*(.7+depth)+t*.16);
+    const size=max(.65/r,.0014+.0038*(i*.414214%1)**3);
+    const color=glass[1+i%5];
+    c.globalAlpha=(.36+.5*shimmer+.12*a)*(1-.68*depth);
+    c.fillStyle=color;dot(c,x,y,size);
+    if(i%7===0){
+      c.globalAlpha*=.38;
+      light(c,x,y,size*5,color);
+    }
+  }
+  c.restore();
   c.fillStyle=lead;dot(c,0,0,.965);
   function ring(x:number,radius:number,width:number,color:string){
     c.strokeStyle=color;c.lineWidth=width;

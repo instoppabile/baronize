@@ -151,16 +151,35 @@ const parallax:Effect=(c,w,h,r,t,b,m,a,s,still)=>{
 
 const platinum:Effect=(c,w,h,r,t,b,m,a,s)=>{
   c.globalCompositeOperation='lighter';
-  c.rotate(s*.11);
+  const hue=207+13*sin(s*.12),phase=t*.62;
+  bloom(c,0,0,r*1.12,hue+15,.105+.055*b);
+  c.rotate(s*.075);
+  const x=r*cos(s*.16),y=r*sin(s*.16);
+  const glint=.5+.24*sin(phase*.75);
+  function finish(alpha:number){
+    const g=c.createLinearGradient(-x,-y,x,y);
+    g.addColorStop(0,'hsla('+hue+',65%,57%,'+alpha+')');
+    g.addColorStop(glint-.19,'hsla('+hue+',74%,76%,'+alpha+')');
+    g.addColorStop(glint,'rgba(239,246,255,'+alpha*(1.35+.3*a)+')');
+    g.addColorStop(glint+.2,'hsla('+(hue+42)+',61%,78%,'+alpha+')');
+    g.addColorStop(1,'hsla('+(hue+26)+',57%,52%,'+alpha+')');
+    return g;
+  }
+  const silk=finish(.21),silver=finish(.49),haze=finish(.035);
   for(let j=0;j<68;j++){
-    const v=j/67;
-    c.strokeStyle=ink(175+s*2+115*v,55+27*cos(v*13+t),.44);
-    c.lineWidth=max(.65,r*.004);c.beginPath();
+    const v=j/67,edge=j===0||j===67;
+    c.beginPath();
     for(let i=0;i<=200;i++){
-      const q=tau*i/200,d=r*(.56+.21*cos(q*3+t+v*3)+.09*sin(q*5-s)+.1*b);
-      c.lineTo(d*cos(q)+r*.14*sin(q*2+v*4),d*sin(q)*(.7+.24*v));
+      const q=tau*i/200;
+      const d=r*(.62+.08*b+(.2+.04*m)*cos(q*3+phase+v*3.2)+.066*sin(q*5-s*.6+v));
+      c.lineTo(d*cos(q)+r*.115*sin(q*2+v*4+phase*.4),d*sin(q)*(.74+.22*v));
     }
-    c.closePath();c.stroke();
+    c.closePath();
+    if(j%8===0){
+      c.strokeStyle=haze;c.lineWidth=r*.038;c.stroke();
+    }
+    c.strokeStyle=edge?silver:silk;
+    c.lineWidth=max(.75,r*(edge?.004:.0026));c.stroke();
   }
 };
 
@@ -194,13 +213,15 @@ const chiffon:Effect=(c,w,h,r,t,b,m,a,s)=>{
 
 const orrery:Effect=(c,w,h,r,t,b,m,a,s)=>{
   const hue=40+s*2;
-  c.rotate(-.43);
+  const inner=.32*r, outer=.58*max(w,h);
+  const flatten=max(.52,.98*min(w,h)/max(w,h));
+  c.rotate((h>w?PI/2:0)-.36+.14*sin(t*.4));
   for(let i=0;i<10;i++){
-    c.rotate(.095+.07*sin(t*.4));
-    const R=r*(.2+i*.08),q=t*3/(1+i*.36)+i*2.4;
-    c.save();c.scale(1,.52);c.beginPath();c.arc(0,0,R,0,tau);
+    c.rotate(.065+.025*sin(t*.4));
+    const R=inner+(outer-inner)*i/9,q=t*3/(1+i*.36)+i*2.4;
+    c.save();c.scale(1,flatten);c.beginPath();c.arc(0,0,R,0,tau);
     c.strokeStyle=ink(hue+i*6,72,.43);c.lineWidth=max(1,r*.005);c.stroke();c.restore();
-    const x=R*cos(q),y=.52*R*sin(q);
+    const x=R*cos(q),y=flatten*R*sin(q);
     bloom(c,x,y,r*.13,hue+i*6,.6);
     c.fillStyle=ink(hue+i*6,84);pearl(c,x,y,r*(.016+.014*(i%3)));
   }
@@ -209,11 +230,20 @@ const orrery:Effect=(c,w,h,r,t,b,m,a,s)=>{
 
 const opal:Effect=(c,w,h,r,t,b,m,a,s)=>{
   c.globalCompositeOperation='lighter';
-  for(let i=0;i<32;i++){
-    const q=i*2.4+s*.14,d=r*(.62+.19*cos(i+t*.45));
-    const x=d*cos(q),y=d*sin(q),R=r*(.07+.15*(.5+.5*sin(i*7+t))+.04*m);
+  const count=min(144,Math.ceil(66*max(w,h)/max(1,min(w,h))));
+  for(let i=0;i<count;i++){
+    const cycle=s/(9+11*(i*.414214%1))+(i*.618034%1);
+    const generation=Math.floor(cycle), age=cycle-generation;
+    const fade=min(1,age*5,(1-age)*4);
+    c.globalAlpha=fade*fade*(3-2*fade);
+    // Shift each bubble to a new position only while invisible.
+    const seed=i+generation*157, q=i*2.4+s*.14;
+    const x=w*((.5+seed*.754877666%1)%1-.5)+r*.11*cos(q);
+    const y=h*((.5+seed*.569840296%1)%1-.5)+r*(.09*sin(q)+.32*(.5-age));
+    const size=(seed*.324717957+.31)%1;
+    const R=max(2,r*(.012+.206*size*size)*(.72+.28*fade)*(1+.12*sin(i*7+t)+.17*m));
     const hue=165+s*4+i*5,g=c.createRadialGradient(x,y,0,x,y,R);
-    g.addColorStop(0,ink(hue,34,.02));g.addColorStop(.84,ink(hue,46,.13));
+    g.addColorStop(0,ink(hue,34,.02));g.addColorStop(R < 12 ? .68 : .84,ink(hue,46,.13));
     g.addColorStop(.97,ink(hue+60,65,.57));g.addColorStop(1,ink(hue,60,0));
     c.fillStyle=g;pearl(c,x,y,R);bloom(c,x-R*.57,y-R*.68,R*.24,hue,.9);
   }
@@ -221,14 +251,26 @@ const opal:Effect=(c,w,h,r,t,b,m,a,s)=>{
 
 const monolith:Effect=(c,w,h,r,t,b,m,a,s)=>{
   const hue=215+35*sin(s*.12);
+  const dx=w*.89/45,bar=dx*.79;
   bloom(c,0,0,r*1.5,hue,.37);
+  for(let j=0;j<320;j++){
+    const u=(j*.61803399)%1,side=j%2?1:-1;
+    const p=(j*.42371+t*(.065+.045*sin(j*9)))%1;
+    const x=(u-.5)*w*.96+r*.036*sin(j+t*.56+p*5);
+    const y=side*r*(.16+p*.97+.11*sin(j*73+t*.34));
+    const size=max(.55,r*.0024)*(.8+.55*cos(j*57));
+    const light=sin(PI*p)*(.5+.18*sin(j+t*2)+.22*a);
+    const tint=hue+85*u;
+    if(j%9===0)bloom(c,x,y,size*6,tint,light*.24);
+    c.fillStyle=ink(tint,78,light);pearl(c,x,y,size);
+  }
   for(let i=0;i<45;i++){
-    const u=i/44,x=(u-.5)*r*1.6,y=r*(.21+(.46+.22*b)*(.5+.5*cos(u*8-t))+.07*sin(i*.7+t));
+    const u=i/44,x=(i-22)*dx-bar/2,y=r*(.21+(.46+.22*b)*(.5+.5*cos(u*8-t))+.07*sin(i*.7+t));
     const g=c.createLinearGradient(0,-y,0,y);
     g.addColorStop(0,ink(hue+u*85,86));g.addColorStop(.07,ink(hue+u*85,55));
     g.addColorStop(.53,ink(hue+20,6));g.addColorStop(1,ink(hue+u*85,36));
-    c.fillStyle=g;c.fillRect(x,-y,r*.031,2*y);
-    c.fillStyle=ink(hue,88);c.fillRect(x,-y,r*.031,max(1,r*.007));
+    c.fillStyle=g;c.fillRect(x,-y,bar,2*y);
+    c.fillStyle=ink(hue+u*85,88);c.fillRect(x,-y,bar,max(1,r*.007));
   }
 };
 
@@ -247,16 +289,25 @@ const chrysalis:Effect=(c,w,h,r,t,b,m,a,s)=>{
 const cascade:Effect=(c,w,h,r,t,b,m,a,s)=>{
   const hue=185+s*2;
   bloom(c,0,0,r,hue,.17);
-  // A mirrored bank of segmented meters with floating peak markers.
-  const dx=min(w*.019,r*.064);
-  for(let i=-22;i<=22;i++){
-    const u=Math.abs(i)/22, level=u<.33?b:u<.68?m:a;
-    const n=Math.floor(3+22*(.25+.75*level)*(.72+.28*cos(i*.53-3*t))* (1-.32*u));
-    for(let j=0;j<=n+2;j++){
-      if(j===n || j===n+1)continue;
-      c.fillStyle=ink(hue+u*85+j*2,j>n?88:52+j);
-      for(const sign of [-1,1])c.fillRect((i-.38)*dx,sign*(j+.65)*r*.034,.76*dx,sign*r*.025);
-    }
+  const dx=min(w*.014,r*.05),width=min(dx*.56,r*.024);
+  c.lineCap='round';
+  for(let i=-31;i<=31;i++){
+    const u=Math.abs(i)/31,x=i*dx,tint=hue+u*77;
+    const level=u<.5?b+(m-b)*2*u:m+(a-m)*(2*u-1);
+    const wave=.68+.22*cos(i*.31-t*2.1)+.1*sin(i*.13+t*1.4);
+    const y=r*(.085+.75*(.25+.75*level)*wave*(1-.32*u));
+    const peak=y+r*(.055+.022*cos(i*.28-t*2.1+.8));
+    const g=c.createLinearGradient(0,-y,0,y);
+    g.addColorStop(0,ink(tint+36,88));
+    g.addColorStop(.24,ink(tint+17,62,.93));
+    g.addColorStop(.5,ink(tint,45,.26));
+    g.addColorStop(.76,ink(tint+17,62,.93));
+    g.addColorStop(1,ink(tint+36,88));
+    c.beginPath();c.moveTo(x,-y);c.lineTo(x,y);
+    c.strokeStyle=ink(tint,58,.09);c.lineWidth=width*3;c.stroke();
+    c.strokeStyle=g;c.lineWidth=width;c.stroke();
+    c.fillStyle=ink(tint+36,87);
+    pearl(c,x,-peak,width*.46);pearl(c,x,peak,width*.46);
   }
 };
 
@@ -304,50 +355,167 @@ const fjord:Effect=(c,w,h,r,t,b,m,a,s)=>{
 const comet:Effect=(c,w,h,r,t,b,m,a,s)=>{
   c.rotate(-.43);
   c.globalCompositeOperation='lighter';
-  for(let i=0;i<230;i++){
-    const z=((i*.618+s*.28)%1), hue=185+2*s+z*85;
-    const x=r*(.48-2*z), y=r*(.13*sin(t-z*6)+z*(.36+.2*m)*sin(i*31));
-    c.strokeStyle=ink(hue,72,(1-z)*.64);c.lineWidth=r*(.002+.004*(i%3));
-    c.beginPath();c.moveTo(x,y);c.lineTo(x-r*z*.18,y+r*z*.05*cos(i));c.stroke();
+  c.lineCap='round';
+  const hue=185+2*s, head=.48*r, length=r*min(2.85,.65+w/(1.8*r));
+  const x=(z:number)=>head-length*z;
+  const axis=(z:number)=>r*(.13*sin(t-z*8)+.11*z*sin(t*.71-z*13));
+  const spread=(z:number)=>r*z*(.37+.17*m);
+  const y=axis(0);
+  for(let i=0;i<8;i++){
+    const z=i*.11;
+    bloom(c,x(z),axis(z),r*(.28+.32*z),hue+85*z,.19*(1-z));
   }
-  const y=r*.13*sin(t);
-  bloom(c,r*.48,y,r*(.44+.25*b),185+2*s,.85);
-  c.fillStyle='white';pearl(c,r*.48,y,r*(.05+.04*b));
+
+  // Each glint follows the same curve as its parent strand.
+  const veil=c.createLinearGradient(head,0,x(1),0);
+  veil.addColorStop(0,ink(hue,78,.32));
+  veil.addColorStop(.38,ink(hue+32,66,.23));
+  veil.addColorStop(1,ink(hue+85,60,0));
+  for(let i=0;i<36;i++){
+    const phase=i*2.4, lane=sin(i*31);
+    const strand=(z:number)=>axis(z)+spread(z)*(
+      lane+.42*sin(phase+z*11-t*1.3)+.19*sin(phase*3+z*18-t)
+    );
+    c.beginPath();c.moveTo(head,y);
+    for(let k=1;k<=56;k++)c.lineTo(x(k/56),strand(k/56));
+    c.strokeStyle=veil;c.lineWidth=max(.65,r*(.002+.001*(i%3)));c.stroke();
+
+    const z=(i*.618+s*.28)%1;
+    c.beginPath();
+    for(let k=0;k<=12;k++){
+      const u=z+k*(.009+.004*(i%4));
+      c.lineTo(x(u),strand(u));
+    }
+    c.strokeStyle=ink(hue+85*z,78,.68*sin(PI*z));
+    c.lineWidth=max(.85,r*.005);c.stroke();
+  }
+  for(let i=0;i<210;i++){
+    const z=(i*.618034+s*(.13+.024*(i%5)))%1;
+    const dy=(spread(z)+r*.08)*(sin(i*37)+.61*sin(i*13+t*.65-z*9));
+    const shimmer=.64+.36*sin(i+t*3);
+    c.fillStyle=ink(hue+85*z,82,(1-z)*shimmer*(.68+.3*a));
+    pearl(c,x(z),axis(z)+dy,max(.55,r*(.002+.0013*(i%5))));
+  }
+  bloom(c,head,y,r*(.62+.25*b),hue+22,.36);
+  bloom(c,head,y,r*(.29+.12*b),hue,.86);
+  bloom(c,head,y,r*(.13+.07*b),hue-18,.94);
+  c.fillStyle='white';pearl(c,head,y,r*(.05+.04*b));
 };
 
 const pulsar:Effect=(c,w,h,r,t,b,m,a,s)=>{
+  const hue=246+s*1.5, beat=.5+.5*cos(t*3.4);
+  const core=r*(.069+.012*beat+.028*b);
   c.rotate(.38+.18*sin(s*.3));
-  const hue=246+s*1.5;
   c.globalCompositeOperation='lighter';
-  for(let i=0;i<48;i++){
-    const u=i/48;
-    c.strokeStyle=ink(hue+90*u,65,.2+.2*m);c.lineWidth=r*.004;
-    c.beginPath();c.ellipse(0,0,r*(.23+.72*u),r*(.06+.19*u),.12*sin(t+u*5),0,tau);c.stroke();
-    for(const sign of [-1,1]){
-      const z=(u+s*.56)%1;
-      c.fillStyle=ink(hue+70,78,1-z);
-      pearl(c,r*z*.09*sin(i*31+t),sign*r*z,r*.018*(1-z));
+  bloom(c,0,0,r*.95,hue,.17);
+  // Project the spinning disk in two halves so the near rim crosses the jets.
+  function disk(front:boolean){
+    for(let i=0;i<32;i++){
+      const u=i/32, radius=r*(.13+.84*u);
+      const tilt=.095*sin(t*.65+u*5), depth=.22+.055*sin(s*.42+u*2);
+      const color=hue+83*u-28;
+      const start=front?0:PI;
+      c.beginPath();
+      c.ellipse(0,0,radius,radius*depth,tilt,start,start+PI);
+      c.lineWidth=max(.65,r*.003);
+      c.strokeStyle=ink(color,64,(front ? .32 : .19)*(1-u*u));
+      c.stroke();
+      const phase=t*(2.3-1.6*u)+i*2.4+start;
+      c.beginPath();
+      c.ellipse(0,0,radius,radius*depth,tilt,phase,phase+.24+.44*m);
+      c.strokeStyle=ink(color,77,.72*(1-u*u));
+      c.lineWidth=max(1,r*.005);c.stroke();
     }
   }
-  bloom(c,0,0,r*(.4+b*.38),hue,.9);
-  c.fillStyle='white';pearl(c,0,0,r*.092);
+  disk(false);
+  for(const sign of [-1,1]){
+    c.save();
+    c.scale(sign,sign);
+    const color=hue-49+sign*16;
+    c.save();c.scale(.115,1);
+    bloom(c,0,r*.42,r*.72,color,.55+.23*b);
+    c.restore();
+    // Continuous helical filaments with travelling knots of light.
+    for(let j=0;j<3;j++){
+      const offset=j*tau/3-t*3;
+      c.beginPath();
+      for(let k=0;k<=48;k++){
+        const z=k/48;
+        const x=r*(.012+.075*z)*sin(offset+z*15);
+        c.lineTo(x,r*z*1.1);
+      }
+      const fade=c.createLinearGradient(0,0,0,r*1.1);
+      fade.addColorStop(0,ink(color,86,.88));
+      fade.addColorStop(.38,ink(color,68,.44+.28*m));
+      fade.addColorStop(1,ink(color,56,0));
+      c.strokeStyle=fade;c.lineWidth=max(.8,r*.005);c.stroke();
+      for(let i=0;i<17;i++){
+        const z=((i+j*.31)/17+t*.52)%1;
+        const x=r*(.012+.075*z)*sin(offset+z*15);
+        c.fillStyle=ink(color,85,(1-z)*(.62+.38*a));
+        pearl(c,x,r*z*1.1,r*(.006+.008*a)*(1-.65*z));
+      }
+    }
+    c.restore();
+  }
+  disk(true);
+  for(let i=0;i<3;i++){
+    const u=(t*.54+i/3)%1;
+    c.beginPath();c.arc(0,0,core+r*.48*u,0,tau);
+    c.lineWidth=max(.7,r*.006*(1-u));
+    c.strokeStyle=ink(hue+36,74,(1-u)**3*(.55+.4*b));c.stroke();
+  }
+  bloom(c,0,0,core*4,hue,.78);
+  bloom(c,0,0,core*1.8,hue-48,.95);
+  c.fillStyle='white';pearl(c,0,0,core);
 };
 
 const lace:Effect=(c,w,h,r,t,b,m,a,s)=>{
-  c.rotate(s*.055);c.globalCompositeOperation='lighter';
-  for(let i=0;i<24;i++){
-    c.rotate(tau/24);
-    for(let k=0;k<5;k++){
-      const d=r*(.8+.08*b+.06*sin(t+k*.8)), l=r*(.1+.08*cos(t*.6+k));
-      c.strokeStyle=ink(25+s*2+k*12,68,.46);c.lineWidth=r*.003;
-      c.beginPath();c.moveTo(0,r*.12);
-      c.bezierCurveTo(l,r*.47,-l,d,0,d);
-      c.bezierCurveTo(l,d,-l,r*.47,0,r*.12);c.stroke();
-    }
-    c.fillStyle=ink(42+s*2,85);pearl(c,0,r*.96,r*(.006+.009*a));
+  const hue=190+s*2, breath=sin(t*.62), tip=.85+.045*breath+.055*b;
+  bloom(c,0,0,r,hue+42,.19+.08*b);
+  c.rotate(s*.055);
+  c.globalCompositeOperation='lighter';
+  c.lineJoin='round';
+  // A pair of mirrored curves leaves an open eye between the threads.
+  function petal(root:number,end:number,width:number,color:number,opacity:number){
+    const y=r*root, length=r*(end-root), x=r*width;
+    c.beginPath();c.moveTo(0,y);
+    c.bezierCurveTo(x*.28,y+length*.32,x,y+length*.71,0,r*end);
+    c.bezierCurveTo(-x,y+length*.71,-x*.28,y+length*.32,0,y);
+    c.strokeStyle=ink(color,71,opacity);
+    c.lineWidth=max(.85,r*.0038);c.stroke();
   }
+  for(let i=0;i<12;i++){
+    c.rotate(tau/12);
+    const color=hue+22*sin(i*tau/6+s*.24);
+    const width=.31+.026*m-.024*breath;
+    for(let k=0;k<4;k++){
+      petal(.19+k*.043,tip-k*.074,width-k*.066,color+13*k,k===0?.89:.46);
+    }
+    // Scalloped border joins adjacent tips with a hanging pearl.
+    c.rotate(PI/12);
+    const x=r*tip*sin(PI/12),y=r*tip*cos(PI/12),valley=r*(tip-.22+.04*m);
+    c.beginPath();c.moveTo(-x,y);
+    c.bezierCurveTo(-x*.43,y,-x*.25,valley,0,valley);
+    c.bezierCurveTo(x*.25,valley,x*.43,y,x,y);
+    c.strokeStyle=ink(color+52,75,.76);c.stroke();
+    c.fillStyle=ink(color+42,85);
+    pearl(c,0,valley,r*(.009+.009*a));
+    petal(.36,tip-.25,.105,color+54,.65);
+    c.rotate(-PI/12);
+    const flash=(.5+.5*cos(i*PI/3-t*1.6))**6;
+    bloom(c,0,r*tip,r*.068,color,.24+.65*flash);
+    c.fillStyle=ink(color,88);pearl(c,0,r*tip,r*(.009+.007*flash+.006*a));
+  }
+  c.rotate(-s*.14);
+  for(let i=0;i<6;i++){
+    c.rotate(tau/6);
+    petal(.055,.34+.04*m,.18,hue+70,.92);
+    petal(.095,.26+.03*m,.087,hue+35,.66);
+  }
+  bloom(c,0,0,r*.18,hue+55,.52);
+  c.fillStyle=ink(hue+45,90);pearl(c,0,0,r*(.022+.018*b));
 };
-
 const kelp:Effect=(c,w,h,r,t,b,m,a,s)=>{
   bloom(c,0,-r,r*1.9,184+22*sin(.09*s),.35);
   for(let i=0;i<32;i++){
@@ -370,46 +538,70 @@ const kelp:Effect=(c,w,h,r,t,b,m,a,s)=>{
 };
 
 const knot:Effect=(c,w,h,r,t,b,m,a,s)=>{
-  const beads=[];
-  for(let i=0;i<360;i++){
-    const u=tau*i/360, v=2*u+s*.28, d=.57+.24*cos(3*u+t*.36);
-    const y=d*sin(v), z=.31*sin(3*u+t*.36), tilt=.8*sin(s*.24);
-    beads.push({x:d*cos(v),y:y*cos(tilt)-z*sin(tilt),z:y*sin(tilt)+z*cos(tilt),u});
+  const tilt=.52*sin(s*.24), phase=t*.32, n=320;
+  const points=[];
+  for(let i=0;i<n;i++){
+    const u=tau*i/n, v=2*u+s*.19, q=3*u+phase;
+    const d=.55+(.24+.025*m)*cos(q), y=d*sin(v), z=.34*sin(q);
+    const depth=y*sin(tilt)+z*cos(tilt), scale=r/(1-.18*depth);
+    points.push({x:scale*d*cos(v),y:scale*(y*cos(tilt)-z*sin(tilt)),depth,u,i});
   }
-  beads.sort((p,q)=>p.z-q.z);
-  for(const p of beads){
-    const size=r*(.054+.024*p.z+.016*b), hue=195+2*s+64*sin(p.u*3-t);
-    c.fillStyle=ink(hue,38+25*p.z);pearl(c,p.x*r,p.y*r,size);
-    c.fillStyle=ink(hue,74+20*p.z);pearl(c,p.x*r-size*.32,p.y*r-size*.32,size*.33);
+  bloom(c,0,0,r*1.14,238+s*2,.24+.12*b);
+  c.lineCap='round';
+  // Paint complete cross sections back to front so each pass hides the one below.
+  for(const p of points.slice().sort((p,q)=>p.depth-q.depth)){
+    const end=points[(p.i+1)%n], dx=end.x-p.x, dy=end.y-p.y;
+    const width=r*(.079+.018*b)*(1+.24*p.depth), normal=width/max(.001,sqrt(dx*dx+dy*dy));
+    const hue=204+s*2+58*sin(p.u*2-t*.45), light=18*p.depth;
+    const glint=(.5+.5*cos(6*p.u-t*2))**8;
+    const strand=(offset:number,size:number,l:number)=>{
+      const x=-dy*normal*offset,y=dx*normal*offset;
+      c.strokeStyle=ink(hue+offset*24,l);
+      c.lineWidth=width*size;
+      c.beginPath();c.moveTo(p.x+x,p.y+y);c.lineTo(end.x+x,end.y+y);c.stroke();
+    };
+    strand(0,2,12+light*.45);
+    strand(0,1.76,35+light);
+    strand(-.2,1.16,57+light+glint*12);
+    strand(-.42,.27,min(98,81+light+glint*14+a*6));
+    strand(.64,.12,59+light);
   }
 };
 
 const moire:Effect=(c,w,h,r,t,b,m,a,s,still)=>{
-  c.lineWidth=r*.006;
+  const edge=sqrt(w*w+h*h)/2, pitch=max(4,r*.021,edge/180);
+  const hue=196+s*2, drift=still?0:r*(.16+.065*b+.06*sin(s*.49));
+  bloom(c,0,0,r*1.55,hue+36,.22);
+  c.globalCompositeOperation='lighter';
   for(let k=0;k<2;k++){
-    const x=still?0:(k?1:-1)*r*(.14+.07*b)*sin(s*.85);
-    c.strokeStyle=ink(185+65*k+s*2,72,.72);
+    const sign=k?1:-1, x=sign*drift*cos(s*.33), y=sign*drift*sin(s*.46);
+    const step=pitch*(1+sign*(still?0:.026*sin(s*.38)+.009*m));
+    c.lineWidth=pitch*.39;
+    c.strokeStyle=ink(hue+72*k,64,.68+.09*a);
     c.beginPath();
-    for(let j=1;j<=54;j++){
-      const d=r*j*.014;c.moveTo(x+d,0);c.arc(x,0,d,0,tau);
+    for(let d=step;d<edge+2*drift+step;d+=step){
+      c.moveTo(x+d,y);c.arc(x,y,d,0,tau);
     }
     c.stroke();
   }
 };
 
 const vortex:Effect=(c,w,h,r,t,b,m,a,s,still)=>{
-  // Staggering successive rings creates spirals from independent sectors.
-  for(let j=0;j<16;j++){
-    const d=r*(.1+j*.052);
+  const edge=sqrt(w*w+h*h)/2, step=max(r*.037,edge/96);
+  const count=Math.ceil(edge/step)+1;
+  for(let j=0;j<count;j++){
+    const d=(j+.55)*step;
     const offset=still?0:s*.32+j*.18*sin(t*.4);
+    c.fillStyle=ink(28+s*2+j*3,62+14*sin(j*.7-t));
+    c.beginPath();
     for(let i=0;i<24;i++){
       const u=tau*i/24+offset;
-      c.fillStyle=ink(28+s*2+j*3,62+14*sin(j*.7-t));
-      c.beginPath();c.arc(0,0,d,u,u+.13);c.arc(0,0,d+r*.049,u+.13,u,true);c.fill();
+      c.moveTo(d*cos(u),d*sin(u));
+      c.arc(0,0,d,u,u+.13);c.arc(0,0,d+step*.94,u+.13,u,true);c.closePath();
     }
+    c.fill();
   }
 };
-
 export const kineticScenes=[
   {name:'Cascade',draw:cascade},
   {name:'Fibre',draw:fibre},
