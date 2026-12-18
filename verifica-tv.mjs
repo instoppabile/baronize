@@ -4,9 +4,19 @@ import {readFileSync} from 'node:fs';
 const html = query => GET(new Request('https://example.org/legacy'+query)).text();
 const home=await html('');
 assert(!home.includes('<iframe') && !home.includes('<script'));
-assert(home.includes('href="/legacy?v=DlhWPVJNAOo"'));
+assert(home.includes('href="https://www.youtube.com/watch?v=DlhWPVJNAOo"'));
 for(const v of ['', 'DlhWPVJNAOo','https://youtu.be/DlhWPVJNAOo?si=test','https://www.youtube.com/watch?v=DlhWPVJNAOo','youtube.com/shorts/DlhWPVJNAOo'])
-  assert((await html('?v='+encodeURIComponent(v))).includes('/embed/DlhWPVJNAOo?'));
+{
+  const q = '?v='+encodeURIComponent(v);
+  const response = GET(new Request('https://example.org/legacy'+q));
+  assert.equal(response.status,303);
+  assert.equal(response.headers.get('location'),'https://www.youtube.com/watch?v=DlhWPVJNAOo');
+  for(const [mode, host] of [['standard','www.youtube.com'],['privacy','www.youtube-nocookie.com']]){
+    const page=await html(q+'&mode='+mode);
+    assert(page.includes('https://'+host+'/embed/DlhWPVJNAOo?'));
+    assert(page.includes('https://www.youtube.com/watch?v=DlhWPVJNAOo'));
+  }
+}
 for(const v of ['youtube.com.evil/watch?v=DlhWPVJNAOo','<script>','javascript:alert(1)'])
   assert((await html('?v='+encodeURIComponent(v))).includes('Link non valido'));
 // Test del ramo di redirect con dipendenze simulate.
