@@ -32,5 +32,5 @@ export function shareLinks(url: string, locale: 'it' | 'en' = 'it') {
     { name: 'Telegram', url: `https://t.me/share/url?url=${link}&text=${title}` },
     { name: 'Facebook', url: `https://www.facebook.com/sharer/sharer.php?u=${link}` },
     { name: 'X', url: `https://twitter.com/intent/tweet?url=${link}&text=${title}` },
-  ];
+  ] as const;
 }

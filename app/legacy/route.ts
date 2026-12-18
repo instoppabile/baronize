@@ -1,3 +1,4 @@
+import { iconPaths, socialPaths } from '../../lib/icons.ts';
 import { browserLocale, isLocale, type Locale } from '../../lib/locale.ts';
 import { legacyMarkup, legacyScript } from './locale.ts';
 import { analyticsId, analyticsMarkup } from '../../lib/analytics.ts';
@@ -5,6 +6,9 @@ import { visualScript } from './visual.ts';
 import { copyIconPath, escapeAttribute, getProjectLinks, shareLinks, siteDescription, siteTitle, siteUrl, socialImageAlt, socialImagePath } from '../../lib/site.ts';
 
 const copyIcon = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${copyIconPath}"/></svg>`;
+function icon(name: keyof typeof iconPaths) {
+  return copyIcon.replace(copyIconPath, iconPaths[name]).replace('width="20" height="20"', 'class="ui-icon" width="1em" height="1em"');
+}
 const copiedIcon = copyIcon.replace(copyIconPath, 'm5 12 4 4L19 6');
 const sample = 'DlhWPVJNAOo';
 function videoId(value: string) {
@@ -60,7 +64,7 @@ export function GET(request: Request) {
     '?autoplay=1&amp;controls=1&amp;playsinline=1&amp;enablejsapi=1&amp;origin=' +
     encodeURIComponent(new URL(request.url).origin) +
     (list ? '&amp;list='+list+'&amp;listType=playlist&amp;start_radio='+(radio?'1':'0') : '') : '';
-  return new Response(render`<!doctype html><html lang="${locale}"><head><meta charset="utf-8">
+  return new Response(render`<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><link rel="icon" href="/icon.svg" type="image/svg+xml">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Baronize TV | Visualizer musicale per YouTube</title>
   <meta name="description" content="Cerca e ascolta musica da YouTube con il visualizer Baronize su Smart TV e browser meno recenti.">
@@ -91,7 +95,7 @@ export function GET(request: Request) {
   a{text-decoration:none;color:inherit}
   .brand,h1,h2,h3{font-family:'Space Grotesk',Arial,sans-serif;letter-spacing:-1px;margin:0}
   .brand{font-weight:bold;font-size:30px;letter-spacing:-1.6px}
-  .brand b{display:inline-block;background:#d5fb75;color:#12150e;text-align:center;width:40px;line-height:40px;border-radius:11px;margin-right:10px}
+  .brand-icon{width:38px;height:38px;vertical-align:middle;margin-right:9px;flex:none}
   sup{font-size:13px;margin-left:4px;vertical-align:top}
   .tag,.label,footer{font:bold 13px/1.4 Arial,sans-serif;letter-spacing:2px;color:#acaeb4}
   .label,.end{color:#d5fb75}
@@ -134,7 +138,10 @@ export function GET(request: Request) {
   #watch{background:#090a0b;text-align:center;margin:15px 0;padding:12px}
   #watch:not([hidden])+.hero{display:none}
   #queue #play{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0;vertical-align:middle}
-  .card span:before{content:"";display:inline-block;border:solid transparent;border-width:.34em 0 .34em .55em;border-left-color:currentColor;margin-right:.45em}
+  .ui-icon{vertical-align:middle;pointer-events:none}
+  .site-footer .ui-icon,#visualToggle .ui-icon{font-size:18px;margin-right:6px}
+  .card .ui-icon{fill:currentColor;margin-right:.35em}
+  #visualToggle[aria-expanded="true"] .vertical{display:none}
   #queue button,#close{font-size:18px;padding:10px 16px;margin:5px}
   #queue #full{color:#d5fb75;border-color:#84994d;vertical-align:middle}
   #queue #full:hover,#queue #full:focus{background:#d5fb75;color:#111}
@@ -153,10 +160,11 @@ export function GET(request: Request) {
   #results:not(:empty){padding:12px 0 25px}
   #myVideos,#recent,#results{margin:0 -.8%}
   .card{width:23.4%;margin:.8%;vertical-align:top;text-align:left;background:#191a1d;border:1px solid #393a3e;padding:12px;overflow:hidden}
-  .card img{width:100%;display:block;margin-bottom:12px;border-radius:6px}
+  .card .thumbnail{display:block;position:relative;padding-top:56.25%;margin-bottom:12px;background:#101114;overflow:hidden;border-radius:6px}
+  .card img{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover}
   .card span,.card small{display:block;overflow:hidden;text-overflow:ellipsis}
-  .card span{white-space:normal;overflow-wrap:break-word}
-  .card small{white-space:nowrap}
+  .card span{white-space:normal;word-wrap:break-word;line-height:1.35;height:2.7em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+  .card small{white-space:nowrap;height:1.5em;line-height:1.5}
   .search-card{position:relative;display:inline-block;width:23.4%;margin:.8%;vertical-align:top}
   .search-card .card{width:100%;margin:0;padding-bottom:58px}
   .copy-link{display:inline-flex;align-items:center;justify-content:center;flex:none;width:44px;height:44px;padding:0!important;margin-right:6px;background:#20251a;color:#d5fb75}
@@ -170,10 +178,10 @@ export function GET(request: Request) {
   .site-footer a:hover{text-decoration:underline}
   .site-footer a:focus{outline:2px solid #14190e;outline-offset:3px}
   .site-footer .footer-brand{font:bold 34px/1 Arial,sans-serif;letter-spacing:-1px;margin-right:24px}
-  .site-footer .footer-brand span{display:inline-block;background:#14190e;color:#d5fb75;width:38px;line-height:38px;text-align:center;border-radius:9px;margin-right:8px;font-size:20px}
+
   .site-footer nav a,.site-footer .support-link{border:1px solid #687934;border-radius:24px;padding:0 13px;background:#d5fb75}
   .site-footer .support-link,.site-footer nav a:focus,.site-footer nav a:hover{background:#14190e;color:#d5fb75;text-decoration:none}
-  .site-footer .footer-brand span{border-radius:50%;transform:rotate(-12deg)}
+
   .site-footer .support-pending{display:inline-block;padding:8px 0}
   @media(max-width:700px){.site-footer-inner{display:block}.site-footer nav{margin-top:12px}}
   @media(max-width:1050px){.search-card{width:48.4%}}
@@ -207,11 +215,11 @@ export function GET(request: Request) {
   @media(max-width:960px){
     #bar button{font-size:15px;margin-left:4px;padding:10px}
     #effects svg,.cinema .brand sup{display:none}
-    .cinema .brand{font-size:0}.cinema .brand b{font-size:24px}
+    .cinema .brand{font-size:0}
     .split #stage button{font-size:14px;padding:8px 5px}
   }
   @media(max-width:600px){
-    .cinema header{padding:0 1%}.cinema .brand b{margin:0}
+    .cinema header{padding:0 1%}.cinema .brand-icon{margin:0}
     #bar button{font-size:13px;margin:0;padding:9px 5px}
     #bar{flex-wrap:wrap;justify-content:center;max-width:320px;margin:auto}
     #bar .icon{width:32px;height:32px;margin:2px 4px}
@@ -235,7 +243,7 @@ export function GET(request: Request) {
   @media(max-width:600px){.cinema.idle.split #visual{top:52%}}
   </style></head><body>
   <div class="legacy-shell">
-  <header><a class="brand" href="/legacy?lang=${locale}"><b>b.</b>baronize<sup>®</sup></a>
+  <header><a class="brand" href="/legacy?lang=${locale}"><img class="brand-icon" src="/icon.svg" width="38" height="38" alt=""/>baronize<sup>${icon('registered')}</sup></a>
     <span class="tag motto">SOUND. VISION. YOU.</span><span class="tag"><i class="dot"></i>TV LEGACY</span>
     <nav class="language-links" aria-label="${t('Lingua', 'Language')}">
       <a href="${languageHref('it')}" hreflang="it" lang="it" aria-label="Italiano" ${locale === 'it' ? 'aria-current="page"' : ''}>IT</a>
@@ -267,7 +275,7 @@ export function GET(request: Request) {
     <svg viewBox="0 0 600 220" aria-hidden="true" fill="none" stroke="#d5fb75">${wave}</svg>
   </section>
   <section id="visual" hidden>
-    <div class="row"><button id="visualToggle" aria-expanded="false" aria-controls="stage">+ Visualizer</button><span class="tag">AMBIENT / TV</span></div>
+    <div class="row"><button id="visualToggle" aria-expanded="false" aria-controls="stage"><svg class="ui-icon" width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 12h16"/><path class="vertical" d="M12 4v16"/></svg>Visualizer</button><span class="tag">AMBIENT / TV</span></div>
     <div id="stage" hidden>
       <div class="tools"><button data-scene="0">EQ</button><button data-scene="1">Spectral</button>
         <button data-scene="2">Warp</button><button data-scene="3">Time Traveler</button>
@@ -313,12 +321,12 @@ export function GET(request: Request) {
   </div>
   </div>
   <footer class="site-footer"><div class="site-footer-inner">
-    <a class="footer-brand" href="/legacy?lang=${locale}"><span aria-hidden="true">b.</span>baronize</a>
+    <a class="footer-brand" href="/legacy?lang=${locale}"><img class="brand-icon" src="/icon.svg" width="38" height="38" alt=""/>baronize</a>
     <nav aria-label="Condividi Baronize"><b>Condividi Baronize</b>
-      ${shareLinks(siteUrl.href, locale).map(platform => render`<a href="${escapeAttribute(platform.url)}" target="_blank" rel="noopener noreferrer" aria-label="Condividi Baronize su ${platform.name}">${platform.name}</a>`).join('')}
+      ${shareLinks(siteUrl.href, locale).map(platform => render`<a href="${escapeAttribute(platform.url)}" target="_blank" rel="noopener noreferrer" aria-label="Condividi Baronize su ${platform.name}"><svg class="ui-icon" width="17" height="17" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="${socialPaths[platform.name]}"/></svg>${platform.name}</a>`).join('')}
     </nav>
-    <div class="project-links"><a href="${escapeAttribute(repository)}" target="_blank" rel="noopener noreferrer">Repository pubblica</a>
-    ${support ? render`<a class="support-link" href="${escapeAttribute(support)}" target="_blank" rel="noopener noreferrer">☕ Offrimi un caffè</a>` : render`<span class="support-pending">☕ Offrimi un caffè · In arrivo</span>`}
+    <div class="project-links"><a href="${escapeAttribute(repository)}" target="_blank" rel="noopener noreferrer">Repository pubblica ${icon('arrow')}</a>
+    ${support ? render`<a class="support-link" href="${escapeAttribute(support)}" target="_blank" rel="noopener noreferrer">${icon('coffee')} Offrimi un caffè</a>` : render`<span class="support-pending">${icon('coffee')} Offrimi un caffè · In arrivo</span>`}
     </div>
   </div></footer>
   <div id="copyStatus" class="copy-status" role="status" aria-live="polite"></div>
@@ -705,13 +713,16 @@ const client = String.raw`
     img.src='https://i.ytimg.com/vi/'+id+'/mqdefault.jpg';
     img.onerror=function(){img.hidden=true;};
     if(item.title)titles[id]=item.title;
-    title.textContent=titles[id]||'Video YouTube';
+    title.innerHTML=${JSON.stringify(icon('play'))};
+    var label=document.createTextNode(titles[id]||'Video YouTube');
+    title.appendChild(label);
     if(!titles[id]){
       if(!missing[id])missing[id]=[];
-      missing[id].push(title);
+      missing[id].push(label);
     }
     sub.textContent=item.channel||new Date(item.addedAt).toLocaleString('it-IT');
-    button.appendChild(img);button.appendChild(title);button.appendChild(sub);
+    var thumb=document.createElement('i');thumb.className='thumbnail';thumb.appendChild(img);
+    button.appendChild(thumb);button.appendChild(title);button.appendChild(sub);
     button.onclick=function(){watch(id,item.link,false,fromSearch);};
     if(fromSearch){
       var row=document.createElement('div'),copy=document.createElement('button');

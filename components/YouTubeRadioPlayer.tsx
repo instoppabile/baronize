@@ -10,7 +10,7 @@ const CINEMA_IDLE_MS = 10_000;
 export default function YouTubeRadioPlayer({ source, onPlaybackChange }: { source: YouTubeSource; onPlaybackChange?: (playing: boolean) => void }) {
   const { locale, t } = useLanguage();
   const container = useRef<HTMLDivElement>(null), player = useRef<YTPlayer | null>(null);
-  const [single, setSingle] = useState(false), [message, setMessage] = useState(t('Caricamento del Mix…', 'Loading Mix…'));
+  const [single, setSingle] = useState(!source.playlistId), [message, setMessage] = useState(t('Caricamento del Mix…', 'Loading Mix…'));
   const [ready, setReady] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
   const [cinema, setCinema] = useState(false);
@@ -69,6 +69,7 @@ export default function YouTubeRadioPlayer({ source, onPlaybackChange }: { sourc
   useEffect(() => {
     let disposed = false;
     let advanceTimer: ReturnType<typeof setTimeout> | undefined;
+    let probe: ReturnType<typeof setTimeout> | undefined;
     const host = container.current!;
     setReady(false);
     onPlaybackChange?.(false);
@@ -81,15 +82,24 @@ export default function YouTubeRadioPlayer({ source, onPlaybackChange }: { sourc
     void loadYouTubeAPI().then(api => {
       if (disposed) return;
       player.current = new api.Player(frame, { events: {
-        onReady(event) { if (disposed) return; setReady(true); event.target.playVideo(); setMessage(single ? t("Video singolo.", "Single video.") : t("Mix richiesto. Il successivo partirà se YouTube fornisce una playlist riproducibile.", "Mix requested. The next track will start if YouTube provides a playable playlist.")); },
+        onReady(event) {
+          if (disposed) return;
+          // Some failed Mix embeds stay unstarted without emitting an error.
+          if (!single && source.playlistId) {
+            probe = setTimeout(() => {
+              if (!disposed && event.target.getPlayerState() === -1) setSingle(true);
+            }, 8000);
+          }
+          setReady(true); event.target.playVideo(); setMessage(single ? t("Video singolo.", "Single video.") : t("Mix richiesto. Il successivo partirà se YouTube fornisce una playlist riproducibile.", "Mix requested. The next track will start if YouTube provides a playable playlist.")); },
         onStateChange(event) {
           if (disposed) return;
+          if (event.data === 1 || event.data === 2) clearTimeout(probe);
           onPlaybackChange?.(event.data === 1);
           if (single) return;
           if (event.data === 1) {
             clearTimeout(advanceTimer);
             const items = event.target.getPlaylist() || [];
-            setMessage(items.length > 1 ? t(`Mix attivo · ${event.target.getPlaylistIndex() + 1} / ${items.length} · prossimo automatico`, `Mix playing · ${event.target.getPlaylistIndex() + 1} / ${items.length} · autoplay next`) : t("YouTube non ha esposto altre tracce al player. Puoi provare un link Mix con list= oppure il video singolo.", "YouTube did not provide more tracks. Try a Mix link with a list parameter or play the single video."));
+            setMessage(items.length > 1 ? t(`Mix attivo · ${event.target.getPlaylistIndex() + 1} / ${items.length} · prossimo automatico`, `Mix playing · ${event.target.getPlaylistIndex() + 1} / ${items.length} · autoplay next`) : t("Video singolo in riproduzione.", "Playing a single video."));
           }
           if (event.data === 0) {
             // YouTube normally advances its playlist itself. Recheck after the
@@ -104,11 +114,21 @@ export default function YouTubeRadioPlayer({ source, onPlaybackChange }: { sourc
             }, 1200);
           }
         },
-        onError(event) { if (!disposed) { onPlaybackChange?.(false); setMessage(t(`YouTube non può riprodurre questo video o Mix (errore ${event.data}). Prova “Solo questo video” oppure un altro link Mix.`, `YouTube could not play this video or Mix (error ${event.data}). Try “This video only” or a different Mix link.`)); } },
-        onAutoplayBlocked() { if (!disposed) { onPlaybackChange?.(false); setMessage(t("Il browser ha bloccato l’avvio automatico. Premi Play nel player per iniziare.", "Autoplay was blocked. Press Play in the player to start.")); } },
+        onError(event) {
+          if (disposed) return;
+          clearTimeout(probe);
+          clearTimeout(advanceTimer);
+          onPlaybackChange?.(false);
+          if (!single && source.playlistId && event.data !== 153) {
+            setSingle(true);
+            return;
+          }
+          setMessage(t(`Video non disponibile (errore YouTube ${event.data}).`, `Video unavailable (YouTube error ${event.data}).`));
+        },
+        onAutoplayBlocked() { if (!disposed) { clearTimeout(probe); onPlaybackChange?.(false); setMessage(t("Il browser ha bloccato l’avvio automatico. Premi Play nel player per iniziare.", "Autoplay was blocked. Press Play in the player to start.")); } },
       } });
     }).catch(error => { if (!disposed) setMessage(locale === 'it' && error instanceof Error ? error.message : t("Player non disponibile.", "Player unavailable.")); });
-    return () => { disposed = true; clearTimeout(advanceTimer); player.current?.destroy(); player.current = null; host.replaceChildren(); onPlaybackChange?.(false); };
+    return () => { disposed = true; clearTimeout(probe); clearTimeout(advanceTimer); player.current?.destroy(); player.current = null; host.replaceChildren(); onPlaybackChange?.(false); };
   }, [source, single, onPlaybackChange, locale, t]);
 
   return (
@@ -120,7 +140,7 @@ export default function YouTubeRadioPlayer({ source, onPlaybackChange }: { sourc
         <div className="radio-controls">
           <button className="mobile-action" type="button" disabled={!ready || single} onClick={() => player.current?.previousVideo()}><MobileAction icon="previous">{t("Precedente", "Previous")}</MobileAction></button>
           <button className="mobile-action" type="button" disabled={!ready || single} onClick={() => player.current?.nextVideo()}><MobileAction icon="next">{t("Successivo", "Next")}</MobileAction></button>
-          <button type="button" onClick={() => setSingle(value => !value)}>{single ? t("Riprova Mix", "Retry Mix") : t("Solo questo video", "This video only")}</button>
+          <button hidden={!source.playlistId} type="button" onClick={() => setSingle(value => !value)}>{single ? t("Riprova Mix", "Retry Mix") : t("Solo questo video", "This video only")}</button>
           <button type="button" className="radio-cinema-toggle mobile-action" onClick={toggleCinema}><MobileAction icon={cinema ? 'exitCinema' : 'cinema'}>{cinema ? t("Torna alla pagina", "Back to page") : t("Modalità cinema", "Cinema mode")}</MobileAction></button>
         </div>
         <p className="radio-status" role="status">{message}</p>

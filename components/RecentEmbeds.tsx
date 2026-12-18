@@ -83,7 +83,7 @@ function VideoShelf({ id, title, description, emptyTitle, data, pageSize, busy =
     {data.items.length ? <ol>{data.items.map((entry,index)=>{
       const source=youtubeSource(entry.link);if(!source)return null;
       return <li key={entry.link+entry.addedAt}>
-        <iframe loading="lazy" src={'https://www.youtube-nocookie.com/embed/'+source.videoId+'?autoplay=0&playsinline=1'+(source.playlistId?'&list='+encodeURIComponent(source.playlistId)+'&listType=playlist':'')} title={title+' - video '+((data.page-1)*pageSize+index+1)} allow="encrypted-media; picture-in-picture; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin"/>
+        <iframe loading="lazy" src={'https://www.youtube-nocookie.com/embed/'+source.videoId+'?autoplay=0&playsinline=1'} title={title+' - video '+((data.page-1)*pageSize+index+1)} allow="encrypted-media; picture-in-picture; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin"/>
         <div className="recent-card-bottom"><time dateTime={entry.addedAt}>{new Date(entry.addedAt).toLocaleString(locale === 'it' ? 'it-IT' : 'en-US')}</time><button className="mobile-action" type="button" onClick={()=>onSelect(source)}><MobileAction icon="play">{t("Riapri nel player", "Open in the player")}</MobileAction></button></div>
       </li>;
     })}</ol> : !busy && !error && <div className="recent-empty"><div><h3>{emptyTitle}</h3><p>{t("Aggiungi un video da link o dalla ricerca.", "Add a video from a link or search.")}</p></div></div>}

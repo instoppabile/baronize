@@ -116,7 +116,6 @@ function createVisual(){
     if(!init())return;
     stage.hidden=!stage.hidden;
     open.setAttribute('aria-expanded',stage.hidden?'false':'true');
-    open.textContent=stage.hidden?'+ Visualizer':'− Visualizer';
     if(!stage.hidden){choose(mode);panel.scrollIntoView(true);buttons[mode].focus();}
     sync();
   };
