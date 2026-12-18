@@ -24,9 +24,9 @@ export function escapeAttribute(value: string) {
 
 export const siteUrl = new URL('https://baronize.pages.dev/');
 
-export function shareLinks(url: string) {
+export function shareLinks(url: string, locale: 'it' | 'en' = 'it') {
   const link = encodeURIComponent(url);
-  const title = encodeURIComponent(siteTitle);
+  const title = encodeURIComponent(locale === 'it' ? siteTitle : 'Baronize | Music Visualizer for YouTube');
   return [
     { name: 'WhatsApp', url: `https://wa.me/?text=${title}%20${link}` },
     { name: 'Telegram', url: `https://t.me/share/url?url=${link}&text=${title}` },

@@ -1,4 +1,5 @@
 'use client';
+import { useLanguage } from './LocaleProvider';
 import MobileAction from './MobileAction';
 import { useEffect, useRef, useState } from 'react';
 import { continuePlaylist, youtubeEmbed, type YouTubeSource } from '../lib/youtube.ts';
@@ -7,8 +8,9 @@ import { loadYouTubeAPI, type YTPlayer } from '../lib/youtube-player.ts';
 const CINEMA_IDLE_MS = 10_000;
 
 export default function YouTubeRadioPlayer({ source, onPlaybackChange }: { source: YouTubeSource; onPlaybackChange?: (playing: boolean) => void }) {
+  const { locale, t } = useLanguage();
   const container = useRef<HTMLDivElement>(null), player = useRef<YTPlayer | null>(null);
-  const [single, setSingle] = useState(false), [message, setMessage] = useState('Caricamento del Mix…');
+  const [single, setSingle] = useState(false), [message, setMessage] = useState(t('Caricamento del Mix…', 'Loading Mix…'));
   const [ready, setReady] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
   const [cinema, setCinema] = useState(false);
@@ -54,14 +56,14 @@ export default function YouTubeRadioPlayer({ source, onPlaybackChange }: { sourc
     if (!element) return;
     setCinemaError('');
     if (!document.fullscreenEnabled || !element.requestFullscreen) {
-      setCinemaError('Il browser non supporta la modalità cinema a schermo intero.');
+      setCinemaError(t("Il browser non supporta la modalità cinema a schermo intero.", "This browser does not support full-screen cinema mode."));
       return;
     }
     try {
       if (document.fullscreenElement === element) await document.exitFullscreen();
       else await element.requestFullscreen();
     } catch {
-      setCinemaError('Impossibile cambiare modalità schermo intero.');
+      setCinemaError(t("Impossibile cambiare modalità schermo intero.", "Unable to change full-screen mode."));
     }
   }
   useEffect(() => {
@@ -70,16 +72,16 @@ export default function YouTubeRadioPlayer({ source, onPlaybackChange }: { sourc
     const host = container.current!;
     setReady(false);
     onPlaybackChange?.(false);
-    setMessage(single ? 'Riproduzione del singolo video.' : source.experimentalRadio ? 'Tentativo Mix automatico: dipende dalla disponibilità su YouTube.' : 'Caricamento della playlist del link…');
+    setMessage(single ? t("Riproduzione del singolo video.", "Playing a single video.") : source.experimentalRadio ? t("Tentativo Mix automatico: dipende dalla disponibilità su YouTube.", "Trying an automatic Mix, subject to YouTube availability.") : t('Caricamento della playlist del link…', 'Loading the linked playlist…'));
     const frame = document.createElement('iframe');
     frame.src = youtubeEmbed(source, location.origin, single);
-    frame.title = 'Player YouTube'; frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+    frame.title = t("Player YouTube", "YouTube player"); frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
     frame.allowFullscreen = true; frame.referrerPolicy = 'strict-origin-when-cross-origin';
     host.replaceChildren(frame);
     void loadYouTubeAPI().then(api => {
       if (disposed) return;
       player.current = new api.Player(frame, { events: {
-        onReady(event) { if (disposed) return; setReady(true); event.target.playVideo(); setMessage(single ? 'Video singolo.' : 'Mix richiesto. Il successivo partirà se YouTube fornisce una playlist riproducibile.'); },
+        onReady(event) { if (disposed) return; setReady(true); event.target.playVideo(); setMessage(single ? t("Video singolo.", "Single video.") : t("Mix richiesto. Il successivo partirà se YouTube fornisce una playlist riproducibile.", "Mix requested. The next track will start if YouTube provides a playable playlist.")); },
         onStateChange(event) {
           if (disposed) return;
           onPlaybackChange?.(event.data === 1);
@@ -87,7 +89,7 @@ export default function YouTubeRadioPlayer({ source, onPlaybackChange }: { sourc
           if (event.data === 1) {
             clearTimeout(advanceTimer);
             const items = event.target.getPlaylist() || [];
-            setMessage(items.length > 1 ? `Mix attivo · ${event.target.getPlaylistIndex() + 1} / ${items.length} · prossimo automatico` : 'YouTube non ha esposto altre tracce al player. Puoi provare un link Mix con list= oppure il video singolo.');
+            setMessage(items.length > 1 ? t(`Mix attivo · ${event.target.getPlaylistIndex() + 1} / ${items.length} · prossimo automatico`, `Mix playing · ${event.target.getPlaylistIndex() + 1} / ${items.length} · autoplay next`) : t("YouTube non ha esposto altre tracce al player. Puoi provare un link Mix con list= oppure il video singolo.", "YouTube did not provide more tracks. Try a Mix link with a list parameter or play the single video."));
           }
           if (event.data === 0) {
             // YouTube normally advances its playlist itself. Recheck after the
@@ -98,16 +100,16 @@ export default function YouTubeRadioPlayer({ source, onPlaybackChange }: { sourc
               if (disposed || player.current !== event.target) return;
               if (event.target.getPlaylistIndex() !== endedIndex) return;
               if (event.target.getPlayerState() !== 0) return;
-              if (!continuePlaylist(event.target)) setMessage('Nessuna traccia successiva disponibile nel Mix incorporato.');
+              if (!continuePlaylist(event.target)) setMessage(t("Nessuna traccia successiva disponibile nel Mix incorporato.", "No next track is available in this embedded Mix."));
             }, 1200);
           }
         },
-        onError(event) { if (!disposed) { onPlaybackChange?.(false); setMessage(`YouTube non può riprodurre questo video o Mix (errore ${event.data}). Prova “Solo questo video” oppure un altro link Mix.`); } },
-        onAutoplayBlocked() { if (!disposed) { onPlaybackChange?.(false); setMessage('Il browser ha bloccato l’avvio automatico. Premi Play nel player per iniziare.'); } },
+        onError(event) { if (!disposed) { onPlaybackChange?.(false); setMessage(t(`YouTube non può riprodurre questo video o Mix (errore ${event.data}). Prova “Solo questo video” oppure un altro link Mix.`, `YouTube could not play this video or Mix (error ${event.data}). Try “This video only” or a different Mix link.`)); } },
+        onAutoplayBlocked() { if (!disposed) { onPlaybackChange?.(false); setMessage(t("Il browser ha bloccato l’avvio automatico. Premi Play nel player per iniziare.", "Autoplay was blocked. Press Play in the player to start.")); } },
       } });
-    }).catch(error => { if (!disposed) setMessage(error instanceof Error ? error.message : 'Player non disponibile.'); });
+    }).catch(error => { if (!disposed) setMessage(locale === 'it' && error instanceof Error ? error.message : t("Player non disponibile.", "Player unavailable.")); });
     return () => { disposed = true; clearTimeout(advanceTimer); player.current?.destroy(); player.current = null; host.replaceChildren(); onPlaybackChange?.(false); };
-  }, [source, single, onPlaybackChange]);
+  }, [source, single, onPlaybackChange, locale, t]);
 
   return (
     <div ref={stage} className="radio-player" tabIndex={-1} data-cinema-idle={cinema && cinemaIdle}>
@@ -116,10 +118,10 @@ export default function YouTubeRadioPlayer({ source, onPlaybackChange }: { sourc
       {cinema && cinemaIdle && <div className="radio-cinema-wake" aria-hidden="true"/>}
       <div className="radio-toolbar" hidden={cinema && cinemaIdle}>
         <div className="radio-controls">
-          <button className="mobile-action" type="button" disabled={!ready || single} onClick={() => player.current?.previousVideo()}><MobileAction icon="previous">Precedente</MobileAction></button>
-          <button className="mobile-action" type="button" disabled={!ready || single} onClick={() => player.current?.nextVideo()}><MobileAction icon="next">Successivo</MobileAction></button>
-          <button type="button" onClick={() => setSingle(value => !value)}>{single ? 'Riprova Mix' : 'Solo questo video'}</button>
-          <button type="button" className="radio-cinema-toggle mobile-action" onClick={toggleCinema}><MobileAction icon={cinema ? 'exitCinema' : 'cinema'}>{cinema ? 'Torna alla pagina' : 'Modalità cinema'}</MobileAction></button>
+          <button className="mobile-action" type="button" disabled={!ready || single} onClick={() => player.current?.previousVideo()}><MobileAction icon="previous">{t("Precedente", "Previous")}</MobileAction></button>
+          <button className="mobile-action" type="button" disabled={!ready || single} onClick={() => player.current?.nextVideo()}><MobileAction icon="next">{t("Successivo", "Next")}</MobileAction></button>
+          <button type="button" onClick={() => setSingle(value => !value)}>{single ? t("Riprova Mix", "Retry Mix") : t("Solo questo video", "This video only")}</button>
+          <button type="button" className="radio-cinema-toggle mobile-action" onClick={toggleCinema}><MobileAction icon={cinema ? 'exitCinema' : 'cinema'}>{cinema ? t("Torna alla pagina", "Back to page") : t("Modalità cinema", "Cinema mode")}</MobileAction></button>
         </div>
         <p className="radio-status" role="status">{message}</p>
         {cinemaError && <p className="radio-status" role="alert">{cinemaError}</p>}

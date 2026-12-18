@@ -1,4 +1,5 @@
 'use client';
+import { useLanguage } from './LocaleProvider';
 import MobileAction from './MobileAction';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import Visualizer from './Visualizer';
@@ -30,6 +31,7 @@ function readMyVideos(): EmbedHistory {
 }
 
 export default function Experience({csrf = '', initialTab = 'youtube'}:ExperienceProps) {
+  const { locale, t } = useLanguage();
   const tab = initialTab;
   const [audioStatus,setAudioStatus]=useState<AudioStatus>('idle');
   const [youtubePlaying,setYoutubePlaying]=useState(false);
@@ -50,7 +52,7 @@ export default function Experience({csrf = '', initialTab = 'youtube'}:Experienc
   function selectYoutube(value: string, remember = true) {
     const source = youtubeSource(value);
     if (!source) {
-      setError('Inserisci un link YouTube valido.');
+      setError(t("Inserisci un link YouTube valido.", "Enter a valid YouTube link."));
       return;
     }
     setError('');
@@ -80,38 +82,38 @@ export default function Experience({csrf = '', initialTab = 'youtube'}:Experienc
   function loadYoutube(e:FormEvent){e.preventDefault();selectYoutube(link.trim() || DEFAULT_YOUTUBE_LINK,!!link.trim());}
   async function connectAudio(){
     if(busy)return;
-    if(isFirefox(navigator.userAgent)){setFirefox(true);setVisualOpen(true);setError('Firefox non condivide l’audio della scheda. Il visualizer continua in modalità Ambient.');return;}
-    if(!window.isSecureContext){setError('La condivisione audio richiede HTTPS oppure localhost.');return;}
-    if(!navigator.mediaDevices?.getDisplayMedia){setError('Questo browser non offre la condivisione audio della scheda. Apri il sito con Chrome o Edge su desktop.');return;}
+    if(isFirefox(navigator.userAgent)){setFirefox(true);setVisualOpen(true);setError(t("Firefox non condivide l’audio della scheda. Il visualizer continua in modalità Ambient.", "Firefox does not share tab audio. The visualizer will continue in Ambient mode."));return;}
+    if(!window.isSecureContext){setError(t("La condivisione audio richiede HTTPS oppure localhost.", "Audio sharing requires HTTPS or localhost."));return;}
+    if(!navigator.mediaDevices?.getDisplayMedia){setError(t("Questo browser non offre la condivisione audio della scheda. Apri il sito con Chrome o Edge su desktop.", "This browser cannot share tab audio. Open Baronize in Chrome or Edge on desktop."));return;}
     setBusy(true);setError('');
     if(!capture.current)capture.current=new AudioCapture({
       context:()=>new AudioContext(),
       select:()=>navigator.mediaDevices.getDisplayMedia(tabCaptureOptions),
       status:status=>{if(mounted.current){setAudioStatus(status);const connected=status!=='idle'&&status!=='selecting';setCapturing(connected);}},
     });
-    try{await capture.current.connect();if(mounted.current && capture.current.connected)setVisualOpen(true);}catch(error){if(mounted.current)setError(captureError(error));}finally{if(mounted.current)setBusy(false);}
+    try{await capture.current.connect();if(mounted.current && capture.current.connected)setVisualOpen(true);}catch(error){if(mounted.current)setError(captureError(error, locale));}finally{if(mounted.current)setBusy(false);}
   }
-  return <main><header><a className="brand" href="/"><span className="brand-icon">b.</span>baronize<span className="brand-dot">®</span></a><span className="header-note">SOUND. VISION. YOU.</span><span className="online"><i/> {tab==='iptv'?'IPTV PRIVATA':'YOUTUBE PUBBLICO'}</span></header>
+  return <main><header><a className="brand" href={tab === 'youtube' ? '/' + locale : '/'}><span className="brand-icon">b.</span>baronize<span className="brand-dot">®</span></a><span className="header-note">SOUND. VISION. YOU.</span><span className="online"><i/> {tab==='iptv'?'IPTV PRIVATA':t("YOUTUBE PUBBLICO", "YOUTUBE VISUALIZER")}</span></header>
 
     {tab==='iptv'?<><section className="intro"><div><p className="eyebrow">02 / PRIVATE RESTREAM</p><h1>Sintonizzati.<br/><em>Il tuo nodo privato.</em></h1></div><p className="description">Scegli dalla playlist privata. Guarda più canali in contemporanea, distribuiti dal tuo server.</p></section><IptvPlayer csrf={csrf}/></>:<>
-    <section className="visualizer-box" aria-label="Visualizer"><div className="visualizer-bar"><button className="visualizer-toggle" type="button" aria-expanded={visualOpen} aria-controls="visualizer-content" onClick={()=>setVisualOpen(open=>!open)}><span aria-hidden="true">{visualOpen?"−":"+"}</span> Visualizer</button><button className="visualizer-connect mobile-action" type="button" disabled={busy} onClick={()=>capturing?stopCapture():void connectAudio()}><MobileAction icon={busy ? 'pending' : capturing ? 'mute' : firefox ? 'info' : 'audio'}>{busy?'Collegamento…':capturing?'Disconnetti audio':firefox?'Info audio Firefox':'Collega audio'}</MobileAction></button></div><div id="visualizer-content" className="visualizer-body" hidden={!visualOpen}>
+    <section className="visualizer-box" aria-label="Visualizer"><div className="visualizer-bar"><button className="visualizer-toggle" type="button" aria-expanded={visualOpen} aria-controls="visualizer-content" onClick={()=>setVisualOpen(open=>!open)}><span aria-hidden="true">{visualOpen?"−":"+"}</span> Visualizer</button><button className="visualizer-connect mobile-action" type="button" disabled={busy} onClick={()=>capturing?stopCapture():void connectAudio()}><MobileAction icon={busy ? 'pending' : capturing ? 'mute' : firefox ? 'info' : 'audio'}>{busy?t('Collegamento…', 'Connecting…'):capturing?t("Disconnetti audio", "Disconnect audio"):firefox?t("Info audio Firefox", "Firefox audio info"):t("Collega audio", "Connect audio")}</MobileAction></button></div><div id="visualizer-content" className="visualizer-body" hidden={!visualOpen}>
     <Visualizer open={visualOpen} capture={capture} status={audioStatus} playing={youtubePlaying}>
     </Visualizer>
     </div></section>
     <YouTubeInput link={link} defaultLink={DEFAULT_YOUTUBE_LINK} busy={busy} selectedVideoId={yt?.videoId} onChange={setLink} onSubmit={loadYoutube} onSelect={selectYoutube}/>
     {error&&<p className="error" role="alert">{error}</p>}
-    <div className="lower youtube-preview"><section className="youtube-panel"><div className="panel-heading"><span className="youtube-mark">▶</span><h2>Il tuo sound, da YouTube</h2><span>PLAYER</span></div>{yt?<YouTubeRadioPlayer key={yt.watchUrl} source={yt} onPlaybackChange={setYoutubePlaying}/>:<div className="video-empty"><span>▷</span><p>Il prossimo brano lo scegli tu.</p><small>Incolla un link per iniziare</small></div>}</section></div>
-    <section className="intro"><div><p className="eyebrow">01 / MUSIC EXPERIENCE</p><h1>La tua musica.<br/><em>Un’altra dimensione.</em></h1></div><p className="description">Il tuo brano preferito e uno spazio dove il suono prende forma.</p></section>
+    <div className="lower youtube-preview"><section className="youtube-panel"><div className="panel-heading"><span className="youtube-mark">▶</span><h2>{t("Il tuo sound, da YouTube", "Your sound, from YouTube")}</h2><span>PLAYER</span></div>{yt?<YouTubeRadioPlayer key={yt.watchUrl} source={yt} onPlaybackChange={setYoutubePlaying}/>:<div className="video-empty"><span>▷</span><p>{t("Il prossimo brano lo scegli tu.", "Pick your next track.")}</p><small>{t("Incolla un link per iniziare", "Paste a link to get started")}</small></div>}</section></div>
+    <section className="intro"><div><p className="eyebrow">01 / MUSIC EXPERIENCE</p><h1>{t("La tua musica.", "Your music.")}<br/><em>{t("Un’altra dimensione.", "Another dimension.")}</em></h1></div><p className="description">{t("Il tuo brano preferito e uno spazio dove il suono prende forma.", "Play your favorite track and watch the sound take shape.")}</p></section>
     <section className="experience-guide" aria-labelledby="experience-guide-title">
-      <div className="guide-heading"><span className="eyebrow">DAL PLAY AL VISUAL</span><h2 id="experience-guide-title">Tre gesti. Tutto un altro mood.</h2><p>Il tuo prossimo viaggio parte da una canzone.</p></div>
+      <div className="guide-heading"><span className="eyebrow">{t("DAL PLAY AL VISUAL", "FROM PLAYBACK TO VISUALS")}</span><h2 id="experience-guide-title">{t("Tre gesti. Tutto un altro mood.", "Three steps. A whole new mood.")}</h2><p>{t("Il tuo prossimo viaggio parte da una canzone.", "Your next journey starts with a song.")}</p></div>
       <ol className="experience-steps">
-        <li><div className="step-top"><span>01</span><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M13 21l-2 2a6 6 0 01-8-8l6-6a6 6 0 018 0M19 11l2-2a6 6 0 018 8l-6 6a6 6 0 01-8 0M11 21l10-10"/></svg></div><h3>Trova il tuo sound.</h3><p>Incolla un link YouTube o cerca un brano, un artista, una nuova ossessione.</p><span className="step-caption">LINK / RICERCA</span></li>
-        <li><div className="step-top"><span>02</span><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M11 6l16 10-16 10z"/></svg></div><h3>Lascia partire la musica.</h3><p>Premi Riproduci. Il player è il tuo punto di partenza, il resto segue il ritmo.</p><span className="step-caption">IL TUO PLAYER</span></li>
-        <li><div className="step-top"><span>03</span><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 13v6M10 7v18M16 3v26M22 9v14M28 13v6"/></svg></div><h3>Dai forma al suono.</h3><p>Apri il visualizer, collega l’audio della scheda e scegli la scena in cui perderti.</p><span className="step-caption">AUDIO / VISIONE</span></li>
+        <li><div className="step-top"><span>01</span><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M13 21l-2 2a6 6 0 01-8-8l6-6a6 6 0 018 0M19 11l2-2a6 6 0 018 8l-6 6a6 6 0 01-8 0M11 21l10-10"/></svg></div><h3>{t("Trova il tuo sound.", "Find your sound.")}</h3><p>{t("Incolla un link YouTube o cerca un brano, un artista, una nuova ossessione.", "Paste a YouTube link or search for a track, an artist, or a new favorite.")}</p><span className="step-caption">{t("LINK / RICERCA", "LINK / SEARCH")}</span></li>
+        <li><div className="step-top"><span>02</span><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M11 6l16 10-16 10z"/></svg></div><h3>{t("Lascia partire la musica.", "Let the music play.")}</h3><p>{t("Premi Riproduci. Il player è il tuo punto di partenza, il resto segue il ritmo.", "Press Play. The music sets the pace.")}</p><span className="step-caption">{t("IL TUO PLAYER", "YOUR PLAYER")}</span></li>
+        <li><div className="step-top"><span>03</span><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 13v6M10 7v18M16 3v26M22 9v14M28 13v6"/></svg></div><h3>{t("Dai forma al suono.", "Give sound a shape.")}</h3><p>{t("Apri il visualizer, collega l’audio della scheda e scegli la scena in cui perderti.", "Open the visualizer, connect your tab audio, and choose a scene.")}</p><span className="step-caption">{t("AUDIO / VISIONE", "AUDIO / VISUALS")}</span></li>
       </ol>
-      <div className="experience-audio-note"><span className="audio-note-icon" aria-hidden="true">↗</span><div><h3>La musica resta nella tua scheda.</h3><p>Per un visual reattivo, premi Collega audio e condividi l’audio di questa scheda da un browser compatibile. Puoi aprire il visualizer anche prima di collegarlo.</p></div><span className="audio-privacy"><i aria-hidden="true"/>Nessun audio registrato o inviato al server</span></div>
+      <div className="experience-audio-note"><span className="audio-note-icon" aria-hidden="true">↗</span><div><h3>{t("La musica resta nella tua scheda.", "Your music stays in your tab.")}</h3><p>{t("Per un visual reattivo, premi Collega audio e condividi l’audio di questa scheda da un browser compatibile. Puoi aprire il visualizer anche prima di collegarlo.", "For visuals that react to music, select Connect audio and share this tab’s audio in a supported browser. You can open the visualizer before connecting.")}</p></div></div>
     </section>
     <MyVideos history={myVideos} onSelect={source=>selectYoutube(source.watchUrl,false)}/>
     <RecentEmbeds version={recentVersion} onSelect={source=>selectYoutube(source.watchUrl,false)}/></>}
-    <footer><span>baronize®</span><p>Fatto per ascoltare. Disegnato per perderti.</p><span>VOLUME UP. WORLD OFF. ↗</span></footer></main>;
+  </main>;
 }

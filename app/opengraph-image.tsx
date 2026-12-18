@@ -17,6 +17,6 @@ export default function Image() {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 78, height: 78,
         borderRadius: 18, backgroundColor: '#d5fb75', color: '#111410', fontSize: 45, fontWeight: 700 }}>b.</div>
       <div style={{ fontSize: 112, fontWeight: 700, letterSpacing: '-6px', marginTop: 16 }}>Baronize</div>
-      <div style={{ fontSize: 36, color: '#d5fb75' }}>Visualizer musicale per YouTube</div>
+      <div style={{ fontSize: 36, color: '#d5fb75' }}>YouTube Music Visualizer</div>
     </div>, size);
 }

@@ -114,8 +114,14 @@ export class AudioCapture {
   }
 }
 
-export function captureError(error: unknown): string {
+export function captureError(error: unknown, locale: 'it' | 'en' = 'it'): string {
   const name = error instanceof Error ? error.name : '';
+  if (locale === 'en') {
+    if (name === 'NotAllowedError') return 'Audio sharing was denied. Try again and allow this tab’s audio.';
+    if (name === 'NotReadableError') return 'This source could not be captured. Choose a browser tab with audio.';
+    if (name === 'InvalidStateError') return 'Switch to this window and try sharing again.';
+    return 'Could not connect audio. Select this tab with audio sharing enabled in Chrome or Edge on desktop.';
+  }
   if (name === 'NotAllowedError') return 'Condivisione non autorizzata. Premi Riprova e consenti l’audio di questa scheda.';
   if (name === 'NotReadableError') return 'Il browser o il sistema non può acquisire questa sorgente. Scegli una scheda del browser con audio, non una finestra.';
   if (name === 'InvalidStateError') return 'Attiva questa finestra e premi Riprova per autorizzare la condivisione.';

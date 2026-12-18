@@ -1,3 +1,5 @@
+import { browserLocale, isLocale, type Locale } from '../../lib/locale.ts';
+import { legacyMarkup, legacyScript } from './locale.ts';
 import { visualScript } from './visual.ts';
 import { copyIconPath, escapeAttribute, getProjectLinks, shareLinks, siteDescription, siteTitle, siteUrl, socialImageAlt, socialImagePath } from '../../lib/site.ts';
 
@@ -30,6 +32,19 @@ const wave = Array.from({length: 35}, (_, i) => {
 
 export function GET(request: Request) {
   const params = new URL(request.url).searchParams;
+  const requested = params.get('lang');
+  const locale = isLocale(requested) ? requested : browserLocale(request.headers.get('accept-language'));
+  const t = (it: string, en: string) => locale === 'it' ? it : en;
+  const render = legacyMarkup(locale);
+  const canonical = new URL('/' + locale, siteUrl);
+  const title = t(siteTitle, 'Baronize | Music Visualizer for YouTube');
+  const description = t(siteDescription, 'Search for a song or paste a YouTube link. Listen with animated music visuals, cinema mode and Smart TV support.');
+  const imageAlt = t(socialImageAlt, 'Baronize music visualizer for YouTube');
+  function languageHref(language: Locale) {
+    const query = new URLSearchParams(params);
+    query.set('lang', language);
+    return '/legacy?' + escapeAttribute(query.toString());
+  }
   const id = params.has('v') ? videoId((params.get('v') || '').trim()) : null;
   const value = (params.get('v') || '').trim();
   const options = new URLSearchParams(value.split('#')[0].split('?')[1] || '');
@@ -44,29 +59,31 @@ export function GET(request: Request) {
     '?autoplay=1&amp;controls=1&amp;playsinline=1&amp;enablejsapi=1&amp;origin=' +
     encodeURIComponent(new URL(request.url).origin) +
     (list ? '&amp;list='+list+'&amp;listType=playlist&amp;start_radio='+(radio?'1':'0') : '') : '';
-  return new Response(`<!doctype html><html lang="it"><head><meta charset="utf-8">
+  return new Response(render`<!doctype html><html lang="${locale}"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Baronize TV | Visualizer musicale per YouTube</title>
   <meta name="description" content="Cerca e ascolta musica da YouTube con il visualizer Baronize su Smart TV e browser meno recenti.">
-  <link rel="canonical" href="${siteUrl.href}">
+  <link rel="canonical" href="${canonical.href}">
   <meta property="og:type" content="website">
-  <meta property="og:locale" content="it_IT">
+  <meta property="og:locale" content="${t('it_IT', 'en_US')}">
   <meta property="og:site_name" content="Baronize">
-  <meta property="og:title" content="${siteTitle}">
-  <meta property="og:description" content="${siteDescription}">
-  <meta property="og:url" content="${siteUrl.href}">
+  <meta property="og:title" content="${title}">
+  <meta property="og:description" content="${description}">
+  <meta property="og:url" content="${canonical.href}">
   <meta property="og:image" content="${image}">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="${socialImageAlt}">
+  <meta property="og:image:alt" content="${imageAlt}">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="${siteTitle}">
-  <meta name="twitter:description" content="${siteDescription}">
+  <meta name="twitter:title" content="${title}">
+  <meta name="twitter:description" content="${description}">
   <meta name="twitter:image" content="${image}">
-  <meta name="twitter:image:alt" content="${socialImageAlt}">
+  <meta name="twitter:image:alt" content="${imageAlt}">
   <style>
   *{box-sizing:border-box}
-  body{margin:0 auto;width:90%;max-width:1700px;background:#0d0e10;color:#f3f2ee;font:19px/1.4 'DM Sans',Arial,sans-serif}
+  body{margin:0;background:#0d0e10;color:#f3f2ee;font:19px/1.4 'DM Sans',Arial,sans-serif}
+  .legacy-shell{width:90%;max-width:1700px;margin:0 auto}
+  .cinema .legacy-shell{width:100%;max-width:none}
   [hidden]{display:none!important}
   header,footer,.row,.steps{display:flex;align-items:center;justify-content:space-between}
   header{height:88px;border-bottom:1px solid #303135}
@@ -115,8 +132,8 @@ export function GET(request: Request) {
   button:hover:not(:disabled),#close:hover{background:#ecffbc;color:#111}
   #watch{background:#090a0b;text-align:center;margin:15px 0;padding:12px}
   #watch:not([hidden])+.hero{display:none}
-  #play{font-size:28px;padding:8px 42px;border-radius:40px}
-  #play:before,.card span:before{content:"";display:inline-block;border:solid transparent;border-width:.34em 0 .34em .55em;border-left-color:currentColor;margin-right:.45em}
+  #queue #play{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0;vertical-align:middle}
+  .card span:before{content:"";display:inline-block;border:solid transparent;border-width:.34em 0 .34em .55em;border-left-color:currentColor;margin-right:.45em}
   #queue button,#close{font-size:18px;padding:10px 16px;margin:5px}
   #queue #full{color:#d5fb75;border-color:#84994d;vertical-align:middle}
   #queue #full:hover,#queue #full:focus{background:#d5fb75;color:#111}
@@ -144,10 +161,18 @@ export function GET(request: Request) {
   .copy-link{display:inline-flex;align-items:center;justify-content:center;flex:none;width:44px;height:44px;padding:0!important;margin-right:6px;background:#20251a;color:#d5fb75}
   .search-card .copy-link{position:absolute;bottom:7px;right:7px;margin:0}
   .copy-status{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
-  .site-footer,.site-footer nav{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start}
-  .site-footer nav b,.site-footer a,.site-footer .support-pending{margin:0 12px 4px 0}
-  .site-footer a{display:inline-flex;align-items:center;min-height:44px;color:#d5fb75}
-  .site-footer .support-pending{display:inline}
+  .site-footer{display:block;width:100%;margin:36px 0 0;padding:0;background:#d5fb75;color:#14190e;letter-spacing:0;font:14px/1.4 Arial,sans-serif}
+  .site-footer-inner{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;width:90%;max-width:1700px;margin:auto;padding:28px 0}
+  .site-footer nav,.site-footer .project-links{margin-bottom:10px}
+  .site-footer nav b{display:block;margin:0 0 6px}
+  .site-footer a{display:inline-flex;align-items:center;min-height:44px;margin:0 6px 6px 0;color:inherit}
+  .site-footer a:hover{text-decoration:underline}
+  .site-footer a:focus{outline:2px solid #14190e;outline-offset:3px}
+  .site-footer .footer-brand{font:bold 26px/1 Arial,sans-serif;letter-spacing:-1px;margin-right:24px}
+  .site-footer .footer-brand span{display:inline-block;background:#14190e;color:#d5fb75;width:38px;line-height:38px;text-align:center;border-radius:9px;margin-right:8px;font-size:20px}
+  .site-footer nav a,.site-footer .support-link{border:1px solid #687934;border-radius:7px;padding:0 9px}
+  .site-footer .support-pending{display:inline-block;padding:8px 0}
+  @media(max-width:700px){.site-footer-inner{display:block}.site-footer nav{margin-top:12px}}
   @media(max-width:1050px){.search-card{width:48.4%}}
   small{color:#b7b9bf;margin-top:5px;font-weight:400}
   .card:focus,.card:hover:not(:disabled){border-color:#d5fb75;background:#252b1c;color:white}
@@ -192,6 +217,12 @@ export function GET(request: Request) {
     .cinema.split #watch{right:0;bottom:48%}
     .cinema.split #visual{top:52%;left:0}
   }
+  .language-links{display:flex;align-items:center;margin-left:10px}
+  .language-links a{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;border:1px solid transparent;border-radius:6px;margin-left:4px}
+  .language-links a[aria-current="page"]{border-color:#485338;color:#d5fb75}
+  .language-links a:focus{outline:2px solid #d5fb75}
+  .cinema .language-links{display:none}
+  @media(max-width:700px){header>.tag{display:none}}
   .cinema.idle,.cinema.idle *{cursor:none!important}
   .cinema.idle header,.cinema.idle .tools{display:none}
   .cinema.idle #watch{top:0}
@@ -199,8 +230,13 @@ export function GET(request: Request) {
   .cinema.idle.split #visual{top:0}
   @media(max-width:600px){.cinema.idle.split #visual{top:52%}}
   </style></head><body>
-  <header><a class="brand" href="/legacy"><b>b.</b>baronize<sup>®</sup></a>
+  <div class="legacy-shell">
+  <header><a class="brand" href="/legacy?lang=${locale}"><b>b.</b>baronize<sup>®</sup></a>
     <span class="tag motto">SOUND. VISION. YOU.</span><span class="tag"><i class="dot"></i>TV LEGACY</span>
+    <nav class="language-links" aria-label="${t('Lingua', 'Language')}">
+      <a href="${languageHref('it')}" hreflang="it" lang="it" aria-label="Italiano" ${locale === 'it' ? 'aria-current="page"' : ''}>IT</a>
+      <a href="${languageHref('en')}" hreflang="en" lang="en" aria-label="English" ${locale === 'en' ? 'aria-current="page"' : ''}>EN</a>
+    </nav>
     <div id="bar" hidden>
       <button class="icon" id="cinPrev" aria-label="Precedente" title="Precedente" disabled><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 4h3v16H4zM20 4L8 12l12 8z"/></svg></button>
       <button class="icon" id="pause" aria-label="Pausa"><svg width="16" height="18" viewBox="0 0 16 18" fill="currentColor" aria-hidden="true"><path id="transport" d="M2 2H6V16H2ZM10 2H14V16H10Z"/></svg></button>
@@ -210,16 +246,16 @@ export function GET(request: Request) {
       <button id="normal">Torna alla pagina</button>
     </div></header>
   <section id="watch" ${id?'':'hidden'}>
-    <button id="play" hidden>Play</button>
-    <p id="status" role="status">Se il video è fermo, premi OK nel riquadro.</p>
-    <div id="slot">${id ? `<iframe id="video" title="Video YouTube" allowfullscreen allow="autoplay; encrypted-media; fullscreen" referrerpolicy="strict-origin-when-cross-origin" src="${src}"></iframe>` : ''}</div>
+    <div id="slot">${id ? render`<iframe id="video" title="Video YouTube" allowfullscreen allow="autoplay; encrypted-media; fullscreen" referrerpolicy="strict-origin-when-cross-origin" src="${src}"></iframe>` : ''}</div>
     <div id="queue"><span id="queueLabel" role="status"></span>
       <button id="backTrack" disabled>Precedente</button>
+      <button id="play" type="button" aria-label="Riproduci" title="Riproduci"><svg width="16" height="18" viewBox="0 0 16 18" fill="currentColor" aria-hidden="true"><path id="queueTransport" d="M2 1L15 9L2 17Z"/></svg></button>
       <button id="forwardTrack" disabled>Successivo</button>
       <button id="single" hidden>Solo questo video</button>
       <button type="button" id="full" hidden><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M1 7V1H7M13 1H19V7M19 13V19H13M7 19H1V13"/></svg>Modalità cinema</button>
-      <a href="/legacy" id="close">Chiudi video</a>
+      <a href="/legacy?lang=${locale}" id="close">Chiudi video</a>
     </div>
+    <p id="status" role="status"></p>
   </section>
   <section class="hero">
     <div class="label">01 / MUSIC EXPERIENCE</div>
@@ -238,6 +274,7 @@ export function GET(request: Request) {
     </div>
   </section>
   <form id="link" method="get" action="/legacy">
+    <input type="hidden" name="lang" value="${locale}">
     <h2><label for="v"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M13 21l-2 2a6 6 0 01-8-8l6-6a6 6 0 018 0M19 11l2-2a6 6 0 018 8l-6 6a6 6 0 01-8 0M11 21l10-10"/></svg>Link YouTube</label></h2>
     <div class="row"><input id="v" name="v" maxlength="2048" placeholder="Link o ID del video" value="${escapeAttribute(value)}">
     <button id="copyInput" class="copy-link" type="button" aria-label="Copia link YouTube" title="Copia link YouTube" hidden>${copyIcon}</button>
@@ -270,18 +307,20 @@ export function GET(request: Request) {
     <nav><button id="prev">Precedente</button> <span id="page"></span> <button id="next">Successiva</button>
     <button id="refresh">Aggiorna</button></nav></section>
   </div>
-  <footer><b>baronize®</b><span>Fatto per ascoltare. Disegnato per perderti.</span><strong class="end">VOLUME UP. WORLD OFF. <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><path d="M1 13L13 1M2 1H13V12" stroke="#d5fb75" stroke-width="2" fill="none"/></svg></strong></footer>
-  <footer class="site-footer">
+  </div>
+  <footer class="site-footer"><div class="site-footer-inner">
+    <a class="footer-brand" href="/legacy?lang=${locale}"><span aria-hidden="true">b.</span>baronize</a>
     <nav aria-label="Condividi Baronize"><b>Condividi Baronize</b>
-      ${shareLinks(siteUrl.href).map(platform => `<a href="${escapeAttribute(platform.url)}" target="_blank" rel="noopener noreferrer" aria-label="Condividi Baronize su ${platform.name}">${platform.name}</a>`).join('')}
+      ${shareLinks(siteUrl.href, locale).map(platform => render`<a href="${escapeAttribute(platform.url)}" target="_blank" rel="noopener noreferrer" aria-label="Condividi Baronize su ${platform.name}">${platform.name}</a>`).join('')}
     </nav>
-    <a href="${escapeAttribute(repository)}" target="_blank" rel="noopener noreferrer">Repository pubblica</a>
-    ${support ? `<a href="${escapeAttribute(support)}" target="_blank" rel="noopener noreferrer">☕ Offrimi un caffè</a>` : '<span class="support-pending">☕ Offrimi un caffè · In arrivo</span>'}
-  </footer>
+    <div class="project-links"><a href="${escapeAttribute(repository)}" target="_blank" rel="noopener noreferrer">Repository pubblica</a>
+    ${support ? render`<a class="support-link" href="${escapeAttribute(support)}" target="_blank" rel="noopener noreferrer">☕ Offrimi un caffè</a>` : render`<span class="support-pending">☕ Offrimi un caffè · In arrivo</span>`}
+    </div>
+  </div></footer>
   <div id="copyStatus" class="copy-status" role="status" aria-live="polite"></div>
-  ${/^[A-Za-z0-9+/]{22}==$/.test(nonce) ? `<script nonce="${nonce}">${client}</script>` : ''}
+  ${/^[A-Za-z0-9+/]{22}==$/.test(nonce) ? `<script nonce="${nonce}">${legacyScript(locale, client)}</script>` : ''}
   </body></html>`, {headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store',
-    'Referrer-Policy':'strict-origin-when-cross-origin','X-Content-Type-Options':'nosniff'}});
+    'Referrer-Policy':'strict-origin-when-cross-origin','X-Content-Type-Options':'nosniff','Content-Language':locale,'Vary':'Accept-Language'}});
 }
 
 // ES5 for the TV browser. The form above also works without client-side JS.
@@ -334,12 +373,12 @@ const client = String.raw`
     x.onload=function(){
       var body;
       try{body=JSON.parse(x.responseText);}catch(e){done('Risposta non valida. Riprova.');return;}
-      done(x.status>=200&&x.status<300?null:body.error||'Servizio non disponibile.',body);
+      done(x.status>=200&&x.status<300?null:(document.documentElement.lang==='it' && body.error)||'Servizio non disponibile.',body);
     };
     if(data)x.setRequestHeader('Content-Type','application/json');
     x.send(data?JSON.stringify(data):null);
   }
-  var frame=el('video'), play=el('play'), player, timer, loading=false, current=1, serial=0;
+  var frame=el('video'), play=el('play'), player, ready=false, pendingPlay=false, loading=false, current=1, serial=0;
   var myKey='baronize:my-videos', myItems=[], myPage=1, pageSize=20;
   var titles=Object.create(null);
   var selected='', list='', advance, probe, trackIndex=-1;
@@ -378,17 +417,11 @@ const client = String.raw`
     try{
       if(direction>0&&!el('forwardTrack').disabled)player.nextVideo();
       if(direction<0&&!el('backTrack').disabled)player.previousVideo();
-    }catch(e){hint();}
+    }catch(e){transport(false);}
   }
   el('cinPrev').onclick=el('backTrack').onclick=function(){move(-1);};
   el('cinNext').onclick=el('forwardTrack').onclick=function(){move(1);};
   el('single').onclick=function(){watch(currentId(),'',true);};
-  function hint(){
-    transport(false);
-    el('status').textContent='Premi Play oppure seleziona il video e premi OK.';
-    play.hidden=false;
-    if(!expanded&&document.activeElement===document.body)play.focus();
-  }
   function attach(){
     var target=frame;
     if(!target||!window.YT||!YT.Player||player)return;
@@ -396,16 +429,18 @@ const client = String.raw`
       player=new YT.Player(target,{events:{
         onReady:function(){
           if(frame!==target)return;
+          ready=true;
+          if(pendingPlay){pendingPlay=false;togglePlayback();}
           clearTimeout(probe);probe=setTimeout(queueState,2500);
         },
-        onAutoplayBlocked:function(){if(frame===target)hint();},
+        onAutoplayBlocked:function(){if(frame===target)transport(false);},
         onStateChange:function(e){
           if(frame!==target)return;
           viz.state(e.data);clearTimeout(advance);
           if(e.data!==3)transport(e.data===1);
           if(e.data===1){
             queueState();
-            clearTimeout(timer);play.hidden=true;el('status').textContent='';
+            el('status').textContent='';
           }else if(e.data===0){
             var ended=trackIndex;
             advance=setTimeout(function(){
@@ -415,18 +450,17 @@ const client = String.raw`
                 queueState();
                 if(ended>=0&&ended===trackIndex&&!el('forwardTrack').disabled){move(1);return;}
               }catch(err){}
-              hint();
             },1600);
-          }else if(e.data===2)hint();
+          }
         },
         onError:function(e){
           if(frame!==target)return;
-          clearTimeout(timer);play.hidden=true;
+          transport(false);
           if(list&&e.data!==153){watch(selected,'',true);return;}
           el('status').textContent='Errore YouTube '+e.data+' · Prova un altro video.';
         }
       }});
-    }catch(e){hint();}
+    }catch(e){player=null;ready=false;pendingPlay=false;}
   }
   function start(){
     transport(false);
@@ -438,37 +472,37 @@ const client = String.raw`
     el('cinPrev').disabled=el('cinNext').disabled=el('backTrack').disabled=el('forwardTrack').disabled=true;
     el('queueLabel').textContent=list?'Caricamento scaletta…':'Video singolo';
     probe=setTimeout(queueState,7000);
-    clearTimeout(timer);play.hidden=true;el('status').textContent='Avvio del video…';
-    timer=setTimeout(hint,3500);
+    el('status').textContent='';
     if(window.YT&&YT.Player)attach();
     else if(!loading){
-      loading=true;window.onYouTubeIframeAPIReady=attach;
+      loading=true;window.onYouTubeIframeAPIReady=function(){loading=false;attach();};
       var api=document.createElement('script');
       api.src='https://www.youtube.com/iframe_api';
-      api.onerror=function(){loading=false;if(frame)hint();};
+      api.onerror=function(){loading=false;pendingPlay=false;};
       document.head.appendChild(api);
     }
   }
-  play.onclick=function(){
-    if(!frame)return;
-    try{if(player&&player.playVideo)player.playVideo();}catch(e){}
-    frame.focus();
-    el('status').textContent='Se resta fermo, premi OK direttamente sul video.';
-  };
   var full=el('full'), expanded=false, oldOverflow='', wasOpen=false, playing=false;
   var bar=el('bar'), effects=el('effects'), pause=el('pause');
   full.hidden=false;
   function transport(state){
     playing=state;
-    pause.title=playing?'Pausa':'Riproduci';
-    pause.setAttribute('aria-label',pause.title);
-    el('transport').setAttribute('d',playing?'M2 2H6V16H2ZM10 2H14V16H10Z':'M2 1L15 9L2 17Z');
+    var label=playing?'Pausa':'Riproduci';
+    var icon=playing?'M2 2H6V16H2ZM10 2H14V16H10Z':'M2 1L15 9L2 17Z';
+    pause.title=play.title=label;
+    pause.setAttribute('aria-label',label);play.setAttribute('aria-label',label);
+    el('transport').setAttribute('d',icon);el('queueTransport').setAttribute('d',icon);
   }
-  pause.onclick=function(){
-    try{
-      if(playing)player.pauseVideo();else player.playVideo();
-    }catch(e){if(frame)frame.focus();}
-  };
+  function togglePlayback(){
+    if(!frame)return;
+    if(!ready){
+      if(loading||player)pendingPlay=true;
+      else frame.focus();
+      return;
+    }
+    try{if(playing)player.pauseVideo();else player.playVideo();}catch(e){frame.focus();}
+  }
+  play.onclick=pause.onclick=togglePlayback;
   var idleTimer=0, asleep=false, lastControl=null;
   function hideCinemaBar(){
     if(!expanded||asleep)return;
@@ -565,13 +599,14 @@ const client = String.raw`
   el('normal').onclick=exitFull;
   document.querySelector('.brand').onclick=function(e){if(expanded){e.preventDefault();exitFull();}};
   document.addEventListener('keydown',function(e){
-    if(!expanded)return;
     var k=e.keyCode;
-    if(k===27||k===10009||k===461||k===8){e.preventDefault();exitFull();return;}
-    if(k===10252||k===415||k===19){
+    if(frame&&(k===10252||k===415||k===19)){
       e.preventDefault();
-      if(k===10252||(k===415&&!playing)||(k===19&&playing))pause.click();
+      if(k===10252||(k===415&&!playing)||(k===19&&playing))togglePlayback();
+      return;
     }
+    if(!expanded)return;
+    if(k===27||k===10009||k===461||k===8){e.preventDefault();exitFull();return;}
     if(k===38&&el('stage').contains(e.target)){effects.focus();e.preventDefault();return;}
     if(!bar.contains(e.target))return;
     if(k===37||k===39){
@@ -599,7 +634,7 @@ const client = String.raw`
   function clear(){
     viz.state(1);
     if(expanded)exitFull();
-    clearTimeout(timer);clearTimeout(advance);clearTimeout(probe);frame=null;
+    clearTimeout(advance);clearTimeout(probe);frame=null;ready=false;pendingPlay=false;
     try{if(player&&player.destroy)player.destroy();}catch(e){}
     player=null;el('slot').textContent='';el('watch').hidden=true;
   }
@@ -612,7 +647,7 @@ const client = String.raw`
     frame.setAttribute('allow','autoplay; encrypted-media; fullscreen');
     frame.setAttribute('referrerpolicy','strict-origin-when-cross-origin');
     frame.src='https://www.youtube-nocookie.com/embed/'+id+'?autoplay=1&controls=1&playsinline=1&enablejsapi=1&origin='+encodeURIComponent(location.protocol+'//'+location.host)+suffix;
-    el('slot').appendChild(frame);window.scrollTo(0,0);start();frame.focus();
+    el('slot').appendChild(frame);window.scrollTo(0,0);start();play.focus();
     if(single)return;
     var link=historyLink(id,suffix);
     if(remember)saveMyVideo(link);
