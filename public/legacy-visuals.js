@@ -732,7 +732,7 @@ function engraving(seed) {
     return tile;
 }
 var strips;
-var phantom = function (c, w, h, r, t, b, m, a, s) {
+var phantom = function (c, w, h, r, t, b, m, a, s, still) {
     if (!strips)
         strips = [engraving(137), engraving(7919)];
     var scale = min(w / 310, r / 100);
@@ -750,85 +750,177 @@ var phantom = function (c, w, h, r, t, b, m, a, s) {
         c.fillRect(-span, -height, 2 * span, 2 * height);
         c.restore();
     };
-    field(strips[0], -travel);
-    c.save();
-    c.translate(0, bob);
-    c.beginPath();
-    c.moveTo(-83, -12);
-    c.bezierCurveTo(-78, -69, -24, -23, 18, -41);
-    c.save();
-    c.translate(reach, nod);
-    c.bezierCurveTo(41, -46, 50, -84, 84, -68);
-    c.lineTo(91, -81);
-    c.lineTo(92, -68);
-    c.lineTo(100, -76);
-    c.lineTo(97, -63);
-    c.bezierCurveTo(108, -59, 108, -44, 121, -32);
-    c.quadraticCurveTo(122, -20, 110, -22);
-    c.lineTo(89, -36);
-    c.quadraticCurveTo(73, -32, 76, -47);
-    c.restore();
-    c.bezierCurveTo(65, -40 + nod, 69, -4, 45, 5);
-    c.bezierCurveTo(6, 23, -23, 3, -50, 5);
-    c.quadraticCurveTo(-78, 12, -83, -12);
-    c.closePath();
-    for (var i = 0; i < 9; i++) {
-        var y = -32 + i * 2.1, wave = sin(phase - i * .19) * 6 + 3 * sin(2 * phase - i * .4);
-        var root = 3 * sin(phase + .6), tip = wave + 10 * sin(phase - 1.6) + 8;
-        c.moveTo(-71, y + 6);
-        c.bezierCurveTo(-94, y - 14 + root, -114, y + 38 + wave, -144 + i * 2, y + 12 + tip);
-        c.bezierCurveTo(-114, y + 29 + wave, -96, y - 22 + root, -71, y);
-        c.closePath();
-        c.moveTo(81 - i * 4 + reach, -65 + i * 2 + nod);
-        c.lineTo(72 - i * 4, -53 + i * 2);
-        c.lineTo(35 - i * 4, -60 + i * 3 + wave * .4);
-        c.quadraticCurveTo(56 - i * 4, -81 + i * 3, 81 - i * 4 + reach, -65 + i * 2 + nod);
-        c.closePath();
-    }
-    for (var _i = 0, _a = [true, false]; _i < _a.length; _i++) {
-        var front = _a[_i];
-        for (var _b = 0, _c = [0, 1]; _b < _c.length; _b++) {
-            var side = _c[_b];
-            var u = (phase / tau + .5 * (side + (front ? 0 : 1))) % 1;
-            var stance = .41, swing = max(0, (u - stance) / (1 - stance));
-            var lift = Math.pow(sin(PI * swing), 2);
-            var stride = 1 + 2 * (swing * swing * (3 - 2 * swing) - u) / stance;
-            var x = front ? 40 : -59;
-            var foot = x + stride * 24 - (front ? 9 : 4) * lift;
-            var y = 73 - bob - (front ? 29 : 22) * lift;
-            var joint = x + .48 * (foot - x) + (front ? 4 + 21 * lift : -12 + 6 * lift);
-            var jy = 32 - (front ? 19 : 13) * lift - .35 * bob;
-            var ankle = foot - 2 - 5 * lift, ay = y - 10 + 3 * lift;
-            var dx = ankle - joint, dy = ay - jy, length = sqrt(dx * dx + dy * dy);
-            var nx = dy / length, ny = -dx / length;
-            var elbow = x + (front ? -4 : 7) + .21 * (foot - x);
-            c.moveTo(x - 15, -16);
-            c.lineTo(x + 14, -16);
-            c.quadraticCurveTo(x + 15, 0, elbow + 8, 9);
-            c.lineTo(joint + 4, jy - 3);
-            c.quadraticCurveTo(joint + 6, jy, joint + 4 * nx, jy + 4 * ny);
-            c.lineTo(ankle + 3 * nx, ay + 3 * ny);
-            c.lineTo(ankle + 4, ay - 1);
-            c.lineTo(foot + 5, y - 6);
-            c.lineTo(foot + 9, y - 4 * lift);
-            c.lineTo(foot - 3, y);
-            c.lineTo(ankle - 3, ay + 2);
-            c.lineTo(ankle - 3 * nx, ay - 3 * ny);
-            c.lineTo(joint - 4 * nx, jy - 4 * ny);
-            c.quadraticCurveTo(joint - 6, jy, joint - 4, jy - 3);
-            c.lineTo(elbow - 8, 10);
-            c.quadraticCurveTo(x - 16, 3, x - 15, -16);
-            c.closePath();
+    c.globalAlpha = .22;
+    field(strips[0], still ? 0 : -travel);
+    c.globalAlpha = 1;
+    if (still)
+        return;
+    c.translate(8, bob);
+    c.lineCap = c.lineJoin = 'round';
+    var hue = function (offset) { return offset + 24 * s + 14 * sin(.48 * s + offset * .035); };
+    function neon(offset, width, opacity, depth) {
+        if (width === void 0) { width = 1; }
+        if (opacity === void 0) { opacity = 0; }
+        if (depth === void 0) { depth = 1; }
+        var color = hue(offset);
+        if (opacity) {
+            c.fillStyle = ink(color, 46, opacity);
+            c.fill();
+        }
+        for (var _i = 0, _a = [[11, 48, .055], [5, 52, .15], [2, 56, .48], [.78, 79, .98]]; _i < _a.length; _i++) {
+            var _b = _a[_i], size = _b[0], light = _b[1], alpha = _b[2];
+            c.lineWidth = size * width;
+            c.strokeStyle = ink(color, light, alpha * depth);
+            c.stroke();
         }
     }
+    function leg(front, side) {
+        c.beginPath();
+        var u = (phase / tau + .5 * (side + (front ? 0 : 1))) % 1;
+        var stance = .41, swing = max(0, (u - stance) / (1 - stance));
+        var lift = Math.pow(sin(PI * swing), 2);
+        var stride = 1 + 2 * (swing * swing * (3 - 2 * swing) - u) / stance;
+        var x = front ? 40 : -59;
+        var foot = x + stride * 24 - (front ? 9 : 4) * lift;
+        var y = 73 - bob - (front ? 29 : 22) * lift;
+        var joint = x + .48 * (foot - x) + (front ? 4 + 21 * lift : -12 + 6 * lift);
+        var jy = 32 - (front ? 19 : 13) * lift - .35 * bob;
+        var ankle = foot - 2 - 5 * lift, ay = y - 10 + 3 * lift;
+        var dx = ankle - joint, dy = ay - jy, length = sqrt(dx * dx + dy * dy);
+        var nx = dy / length, ny = -dx / length;
+        var elbow = x + (front ? -4 : 7) + .21 * (foot - x);
+        c.moveTo(x - 15, -15);
+        c.quadraticCurveTo(x, -30, x + 14, -15);
+        c.quadraticCurveTo(x + 15, 0, elbow + 8, 9);
+        c.quadraticCurveTo(elbow + 6, 15, joint + 4, jy - 3);
+        c.quadraticCurveTo(joint + 6, jy, joint + 4 * nx, jy + 4 * ny);
+        c.lineTo(ankle + 3 * nx, ay + 3 * ny);
+        c.lineTo(ankle + 4, ay - 1);
+        c.lineTo(foot + 5, y - 6);
+        c.lineTo(foot + 9, y - 4 * lift);
+        c.lineTo(foot - 3, y);
+        c.lineTo(ankle - 3, ay + 2);
+        c.lineTo(ankle - 3 * nx, ay - 3 * ny);
+        c.lineTo(joint - 4 * nx, jy - 4 * ny);
+        c.quadraticCurveTo(joint - 6, jy, joint - 4, jy - 3);
+        c.quadraticCurveTo(elbow - 5, 16, elbow - 8, 10);
+        c.quadraticCurveTo(x - 19, 0, x - 15, -15);
+        c.closePath();
+        var tone = (front ? 205 : 42) + side * 48;
+        neon(tone, .92, side ? .22 : .42, side ? .54 : 1);
+        c.beginPath();
+        c.moveTo(ankle - 3, ay + 3);
+        c.lineTo(foot + 5, y - 6);
+        c.lineTo(foot + 9, y - 4 * lift);
+        c.lineTo(foot - 3, y);
+        c.closePath();
+        neon(tone, .62, .65, side ? .55 : 1);
+    }
+    leg(false, 1);
+    leg(true, 1);
+    for (var i = 0; i < 8; i++) {
+        var wave = 7 * sin(phase - i * .27) + 4 * sin(2 * phase - i * .31);
+        c.beginPath();
+        c.moveTo(-67, -30 + i);
+        c.bezierCurveTo(-99, -52 + i * 2, -106, 5 + i * 4 + wave, -149 + i * 3, -15 + i * 5 + wave);
+        c.bezierCurveTo(-116, 11 + i * 4 + wave, -94, -44 + i * 2, -67, -28 + i);
+        neon(316 + i * 10, .52, .09);
+    }
+    for (var i = 0; i < 10; i++) {
+        var x = 77 - i * 4.6 + reach, y = -69 + i * i * .29 + nod;
+        var wave = 4 * sin(phase - i * .53);
+        c.beginPath();
+        c.moveTo(x, y + 7);
+        c.bezierCurveTo(x - 9, y - 15, x - 27, y + wave, x - 45, y - 5 + wave);
+        c.quadraticCurveTo(x - 19, y + 15 + wave, x, y + 7);
+        neon(175 + i * 11, .52, .17);
+    }
+    c.beginPath();
+    c.moveTo(-81, -12);
+    c.bezierCurveTo(-82, -33, -68, -42, -48, -38);
+    c.bezierCurveTo(-19, -31, -7, -37, 12, -40);
+    c.bezierCurveTo(35, -42, 45, -84 + nod, 82 + reach, -69 + nod);
+    c.lineTo(75 + reach, -46 + nod);
+    c.bezierCurveTo(59, -32, 68, -7, 47, 5);
+    c.bezierCurveTo(17, 24, -22, 5, -42, 3);
+    c.bezierCurveTo(-65, 16, -81, 4, -81, -12);
+    c.closePath();
+    c.save();
     c.clip();
-    c.translate(0, -bob);
+    c.translate(-8, -bob);
+    c.globalAlpha = .63;
     field(strips[1], travel);
     c.restore();
-    c.globalCompositeOperation = 'multiply';
-    c.fillStyle = ink(36 + s * 2, 74);
-    c.fillRect(-w / scale, -h / scale, 2 * w / scale, 2 * h / scale);
-    c.globalCompositeOperation = 'source-over';
+    var spectrum = c.createLinearGradient(-82, 0, 85, 0);
+    for (var i = 0; i <= 6; i++)
+        spectrum.addColorStop(i / 6, ink(hue(8 + i * 39), 48, .51));
+    c.fillStyle = spectrum;
+    c.fill();
+    for (var _i = 0, _a = [10, 4, 1.25, .48]; _i < _a.length; _i++) {
+        var size = _a[_i];
+        c.strokeStyle = spectrum;
+        c.lineWidth = size;
+        c.globalAlpha = min(1, 1.6 / size);
+        c.stroke();
+    }
+    c.globalAlpha = 1;
+    leg(false, 0);
+    leg(true, 0);
+    c.beginPath();
+    c.moveTo(-71, -6);
+    c.bezierCurveTo(-75, -41, -34, -40, -39, -17);
+    c.quadraticCurveTo(-42, -6, -53, 0);
+    neon(21, .76);
+    c.beginPath();
+    c.moveTo(-37, -28);
+    c.bezierCurveTo(-12, -19, 7, -33, 22, -32);
+    c.moveTo(-35, -12);
+    c.quadraticCurveTo(-12, 10, 19, 4);
+    neon(113, .55);
+    c.beginPath();
+    c.moveTo(44, 0);
+    c.bezierCurveTo(15, -9, 21, -45, 42, -30);
+    c.quadraticCurveTo(55, -19, 44, 0);
+    neon(177, .8, .15);
+    c.beginPath();
+    c.moveTo(22, -37);
+    c.quadraticCurveTo(54, -47, 69 + reach, -64 + nod);
+    c.moveTo(48, -14);
+    c.quadraticCurveTo(48, -38, 75 + reach, -51 + nod);
+    neon(205, .66);
+    c.translate(reach, nod);
+    c.rotate(.034 * sin(phase * 2));
+    c.beginPath();
+    c.moveTo(71, -65);
+    c.lineTo(70, -81);
+    c.quadraticCurveTo(77, -77, 80, -69);
+    c.lineTo(84, -69);
+    c.lineTo(91, -82);
+    c.quadraticCurveTo(93, -75, 90, -66);
+    c.quadraticCurveTo(102, -63, 103, -54);
+    c.lineTo(118, -35);
+    c.quadraticCurveTo(122, -28, 115, -26);
+    c.quadraticCurveTo(113, -21, 107, -25);
+    c.lineTo(89, -39);
+    c.bezierCurveTo(69, -32, 65, -54, 76, -59);
+    neon(274, 1, .46);
+    c.beginPath();
+    c.moveTo(74, -50);
+    c.quadraticCurveTo(81, -37, 91, -47);
+    c.moveTo(97, -51);
+    c.lineTo(107, -37);
+    c.moveTo(108, -30);
+    c.lineTo(116, -27);
+    neon(305, .55);
+    for (var _b = 0, _c = [[93, -56, 1.8], [112, -33, 1.45]]; _b < _c.length; _b++) {
+        var _d = _c[_b], x = _d[0], y = _d[1], size = _d[2];
+        bloom(c, x, y, 7, hue(322), .7);
+        c.fillStyle = '#08051b';
+        pearl(c, x, y, size + 1);
+        neon(322, .46);
+        c.fillStyle = ink(hue(322), 91);
+        pearl(c, x + .5, y - .4, size * .65);
+    }
 };
 var roulette = function (c, w, h, r, t, b, m, a, s, still) {
     var R = r * .87, p = s + t * .5;
@@ -961,6 +1053,7 @@ var orrery = function (c, w, h, r, t, b, m, a, s) {
 };
 var opal = function (c, w, h, r, t, b, m, a, s) {
     c.globalCompositeOperation = 'lighter';
+    var hue = 165 + (s % 180) * 2;
     var count = min(144, Math.ceil(66 * max(w, h) / max(1, min(w, h))));
     for (var i = 0; i < count; i++) {
         var cycle = s / (9 + 11 * (i * .414214 % 1)) + (i * .618034 % 1);
@@ -972,7 +1065,7 @@ var opal = function (c, w, h, r, t, b, m, a, s) {
         var y = h * ((.5 + seed * .569840296 % 1) % 1 - .5) + r * (.09 * sin(q) + .32 * (.5 - age));
         var size = (seed * .324717957 + .31) % 1;
         var R = max(2, r * (.012 + .206 * size * size) * (.72 + .28 * fade) * (1 + .12 * sin(i * 7 + t) + .17 * m));
-        var hue = 165 + s * 4 + i * 5, g = c.createRadialGradient(x, y, 0, x, y, R);
+        var g = c.createRadialGradient(x, y, 0, x, y, R);
         g.addColorStop(0, ink(hue, 34, .02));
         g.addColorStop(R < 12 ? .68 : .84, ink(hue, 46, .13));
         g.addColorStop(.97, ink(hue + 60, 65, .57));
@@ -1388,7 +1481,7 @@ exports.kineticScenes = [
     { name: 'Knot', draw: knot },
     { name: 'Moiré', draw: moire, illusion: true },
     { name: 'Vortex', draw: vortex, illusion: true },
-    { name: 'Phantom Trot', draw: phantom },
+    { name: 'Phantom Trot', draw: phantom, illusion: true },
     { name: 'Roulette', draw: roulette, illusion: true },
     { name: 'Parallax', draw: parallax, illusion: true },
     { name: 'Platinum', draw: platinum },
