@@ -165,7 +165,7 @@ export function GET(request: Request) {
       <button class="icon" id="cinNext" aria-label="Successivo" title="Successivo" disabled><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17 4h3v16h-3zM4 4l12 8-12 8z"/></svg></button>
       <span id="count" role="status" hidden></span>
       <button id="effects" aria-pressed="false"><svg width="20" height="18" viewBox="0 0 20 18" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 6v6M6 3v12M10 0v18M14 4v10M18 7v4"/></svg>Visuals</button>
-      <button id="normal">Schermo normale</button>
+      <button id="normal">Torna alla pagina</button>
     </div></header>
   <section id="watch" ${id?'':'hidden'}>
     <button id="play" hidden>Play</button>
@@ -395,9 +395,53 @@ const client = String.raw`
     effects.focus();
   }
   effects.onclick=function(){setVisuals(effects.getAttribute('aria-pressed')!=='true');};
+  // Fullscreen the document so the Baronize controls stay above the iframe.
+  var root=document.documentElement, cinemaOwnsScreen=false, entering=false;
+  function screenElement(){
+    return document.fullscreenElement||document.webkitFullscreenElement||document.webkitCurrentFullScreenElement;
+  }
+  function releaseScreen(){
+    var leave=document.exitFullscreen||document.webkitExitFullscreen||document.webkitCancelFullScreen;
+    cinemaOwnsScreen=false;
+    if(!leave||screenElement()!==root)return;
+    try{
+      var result=leave.call(document);
+      if(result&&result.catch)result.catch(function(){});
+    }catch(e){}
+  }
+  function screenChanged(){
+    if(entering&&screenElement()===root){
+      entering=false;cinemaOwnsScreen=true;
+      if(!expanded)releaseScreen();
+    }else if(cinemaOwnsScreen&&!screenElement()){
+      cinemaOwnsScreen=false;
+      exitFull();
+    }
+  }
+  function screenDenied(){entering=false;}
+  function enterScreen(){
+    if(screenElement()||entering)return;
+    var request=root.requestFullscreen||root.webkitRequestFullscreen||root.webkitRequestFullScreen;
+    if(!request)return;
+    entering=true;
+    try{
+      var result;
+      if(root.requestFullscreen){
+        try{result=root.requestFullscreen({navigationUI:'hide'});}
+        catch(e){result=root.requestFullscreen();}
+      }else result=request.call(root);
+      if(result&&result.then)result.then(screenChanged,screenDenied);
+      else screenChanged();
+    }catch(e){screenDenied();}
+  }
+  document.addEventListener('fullscreenchange',screenChanged);
+  document.addEventListener('webkitfullscreenchange',screenChanged);
+  document.addEventListener('fullscreenerror',screenDenied);
+  document.addEventListener('webkitfullscreenerror',screenDenied);
   function exitFull(){
     if(!expanded)return;
     expanded=false;
+    if(cinemaOwnsScreen)releaseScreen();
     document.body.className='';bar.hidden=true;
     document.documentElement.style.overflow=oldOverflow;
     if(!wasOpen&&!el('stage').hidden)el('visualToggle').click();
@@ -432,6 +476,7 @@ const client = String.raw`
     oldOverflow=document.documentElement.style.overflow;
     document.documentElement.style.overflow='hidden';
     expanded=true;bar.hidden=false;
+    enterScreen();
     setVisuals(false);
     try{transport(player.getPlayerState()===1);}catch(e){transport(playing);}
     pause.focus();
