@@ -32,12 +32,6 @@ function videoId(value: string) {
 // Static curves keep the TV idle while the player is paused.
 export function GET(request: Request) {
   const params = new URL(request.url).searchParams;
-  const debugging = params.get('debugRemote') === '1';
-  const debugQuery = new URLSearchParams(params);
-  debugQuery.delete('v');
-  if (debugging) debugQuery.delete('debugRemote');
-  else debugQuery.set('debugRemote', '1');
-  const debugHref = '/legacy' + (debugQuery.toString() ? '?' + escapeAttribute(debugQuery.toString()) : '');
   const requested = params.get('lang');
   const locale = isLocale(requested) ? requested : browserLocale(request.headers.get('accept-language'));
   const t = (it: string, en: string) => locale === 'it' ? it : en;
@@ -62,7 +56,7 @@ export function GET(request: Request) {
 
   const image = new URL(socialImagePath, siteUrl).href;
   const src = id ? 'https://www.youtube-nocookie.com/embed/' + id +
-    '?autoplay=1&amp;controls=1&amp;playsinline=1&amp;enablejsapi=1&amp;origin=' +
+    '?autoplay=1&amp;controls=0&amp;playsinline=1&amp;enablejsapi=1&amp;origin=' +
     encodeURIComponent(new URL(request.url).origin) +
     (list ? '&amp;list='+list+'&amp;listType=playlist&amp;start_radio='+(radio?'1':'0') : '') : '';
   return new Response(render`<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -99,8 +93,7 @@ export function GET(request: Request) {
       <h1>${t('Cerca su YouTube','Search YouTube')}</h1>
       <form id="search"><input id="q" maxlength="120" placeholder="${t('Titolo o artista','Title or artist')}" autocomplete="off">
       <button type="button" id="typeQ" aria-label="${t('Tastiera','Keyboard')}">⌨</button><button class="go" id="find">${t('Cerca','Search')}</button>
-      <button type="button" id="pointerMode" aria-pressed="false">${t('Modalità telecomando','Remote mode')}</button>
-      <a id="remoteDebug" href="${debugHref}">${debugging ? t('Chiudi debug','Close debug') : t('Debug telecomando','Remote debug')}</a></form>
+    </form>
       <div id="suggest"></div><div class="rail" id="results" aria-live="polite"></div>
       <div id="homeVideos">
         <h2>${t('I miei video','My videos')}</h2>
@@ -122,25 +115,18 @@ export function GET(request: Request) {
     <nav><button id="prev">Precedente</button> <span id="page"></span> <button id="next">Successiva</button>
     <button id="refresh">Aggiorna</button></nav></section>
     <section id="info" hidden><h1>Baronize TV</h1><p>${description}</p>
-    <p>${t('Premi OK per mettere in pausa e Indietro per tornare ai risultati.','Press OK to pause and Back to return to results.')}</p>
+    <p>${t('OK mette in pausa o riprende. Su apre gli effetti, Sinistra e Destra li cambiano. Giù torna al video e un altro Giù apre la playlist. Sinistra dal video apre il menu.','OK pauses or resumes. Up opens visuals, Left and Right change them. Down returns to video and another Down opens the playlist. Left from video opens the menu.')}</p>
     <a href="${languageHref(locale==='it'?'en':'it')}">${t('English','Italiano')}</a></section>
   </main>
   <div id="keys" hidden></div>
-  <section id="watch" ${id?'':'hidden'}>
+  <section id="watch" tabindex="-1" ${id?'':'hidden'}>
     <div id="slot">${id ? render`<iframe id="video" title="Video YouTube" allowfullscreen allow="autoplay; encrypted-media; fullscreen" referrerpolicy="strict-origin-when-cross-origin" src="${src}"></iframe>` : ''}</div>
 <div id="status" role="status"></div></section>
-  <div id="bar" hidden>
-      <button class="icon" id="cinPrev" aria-label="Precedente" title="Precedente" disabled><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 4h3v16H4zM20 4L8 12l12 8z"/></svg></button>
-      <button class="icon" id="pause" aria-label="Pausa"><svg width="16" height="18" viewBox="0 0 16 18" fill="currentColor" aria-hidden="true"><path id="transport" d="M2 2H6V16H2ZM10 2H14V16H10Z"/></svg></button>
-      <button class="icon" id="cinNext" aria-label="Successivo" title="Successivo" disabled><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17 4h3v16h-3zM4 4l12 8-12 8z"/></svg></button>
-      <span id="count" role="status" hidden></span>
-      <button id="effects" aria-pressed="false"><svg width="20" height="18" viewBox="0 0 20 18" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 6v6M6 3v12M10 0v18M14 4v10M18 7v4"/></svg>Visuals</button>
-<button id="normal">${t('Indietro','Back')}</button></div>
   <section id="tracks" hidden><strong id="position"></strong><div class="rail" id="songs"></div></section>
   <section id="visual" hidden>
     <div class="row"><button id="visualToggle" aria-expanded="false" aria-controls="stage"><svg class="ui-icon" width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 12h16"/><path class="vertical" d="M12 4v16"/></svg>Visualizer</button><span class="tag">AMBIENT / TV</span></div>
     <div id="stage" hidden>
-      <div class="tools">
+      <div class="tools" hidden>
         <button id="scenePrev" aria-label="${t('Scena precedente','Previous scene')}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg></button>
         <select id="scenePicker" aria-label="${t('Scegli scena','Choose scene')}"></select>
         <button id="sceneNext" aria-label="${t('Scena successiva','Next scene')}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5l7 7-7 7"/></svg></button>
@@ -232,22 +218,7 @@ const client = String.raw`
     trackIndex=usable?i:-1;
 
     songs=usable?items:[];
-    el('count').hidden=!usable;
-    el('count').textContent=usable?(i+1)+' / '+items.length:'';
-    el('cinPrev').disabled=!usable||i===0;
-    el('cinNext').disabled=!usable||i+1>=items.length;
   }
-  function move(direction){
-    clearTimeout(advance);
-    if(!player||!list)return;
-    try{
-      if(direction>0&&!el('cinNext').disabled)player.nextVideo();
-      if(direction<0&&!el('cinPrev').disabled)player.previousVideo();
-    }catch(e){transport(false);}
-  }
-
-  el('cinPrev').onclick=function(){move(-1);};
-  el('cinNext').onclick=function(){move(1);};
   function attach(){
     var target=frame;
     if(!target||!window.YT||!YT.Player||player)return;
@@ -259,12 +230,11 @@ const client = String.raw`
           if(pendingPlay){pendingPlay=false;togglePlayback();}
           clearTimeout(probe);probe=setTimeout(queueState,2500);
         },
-        onAutoplayBlocked:function(){if(frame===target){transport(false);wake();pause.focus();}},
+        onAutoplayBlocked:function(){if(frame===target){transport(false);}},
         onStateChange:function(e){
           if(frame!==target)return;
           viz.state(e.data);clearTimeout(advance);
           if(e.data!==3)transport(e.data===1);
-          if(e.data===1||e.data===2)wake();
           if(e.data===1){
             queueState();
             el('status').textContent='';
@@ -275,7 +245,7 @@ const client = String.raw`
               try{
                 if(player.getPlayerState()!==0)return;
                 queueState();
-                if(ended>=0&&ended===trackIndex&&!el('cinNext').disabled){move(1);return;}
+                if(ended>=0&&ended===trackIndex&&trackIndex+1<songs.length)player.nextVideo();
               }catch(err){}
             },1600);
           }
@@ -297,7 +267,6 @@ const client = String.raw`
 
     frame.tabIndex=-1;
     songs=[];
-    el('count').hidden=el('cinPrev').disabled=el('cinNext').disabled=true;
     probe=setTimeout(queueState,7000);
     el('status').textContent='';
     if(window.YT&&YT.Player)attach();
@@ -310,15 +279,8 @@ const client = String.raw`
     }
   }
 
-  var playing=false, bar=el('bar'), effects=el('effects'), pause=el('pause');
-  function transport(state){
-    playing=state;
-    var label=playing?'Pausa':'Riproduci';
-    var icon=playing?'M2 2H6V16H2ZM10 2H14V16H10Z':'M2 1L15 9L2 17Z';
-    pause.title=label;
-    pause.setAttribute('aria-label',label);
-    el('transport').setAttribute('d',icon);
-  }
+  var playing=false, visualsOn=false;
+  function transport(state){playing=state;}
   function togglePlayback(){
     if(!frame)return;
     if(!ready){
@@ -329,16 +291,14 @@ const client = String.raw`
     try{if(playing)player.pauseVideo();else player.playVideo();}catch(e){el('status').textContent=english?'Player unavailable':'Player non disponibile';}
   }
 
-  pause.onclick=togglePlayback;
   function setVisuals(enabled){
     if(enabled&&el('stage').hidden)el('visualToggle').click();
     enabled=enabled&&!el('stage').hidden;
     document.body.className=enabled?'cinema split':'cinema';
-    effects.setAttribute('aria-pressed',String(enabled));
+    visualsOn=enabled;
     viz.video(!enabled);
-    effects.focus();
+    el('watch').focus();
   }
-  effects.onclick=function(){setVisuals(effects.getAttribute('aria-pressed')!=='true');};
   // Fullscreen the document so the Baronize controls stay above the iframe.
   var root=document.documentElement, cinemaOwnsScreen=false, entering=false;
   function screenElement(){
@@ -359,7 +319,7 @@ const client = String.raw`
       if(!frame)releaseScreen();
     }else if(cinemaOwnsScreen&&!screenElement()){
       cinemaOwnsScreen=false;
-      if(frame)el('normal').click();
+      if(frame)leaveVideo();
     }
   }
   function screenDenied(){entering=false;}
@@ -389,7 +349,7 @@ const client = String.raw`
     frame.setAttribute('allowfullscreen','');
     frame.setAttribute('allow','autoplay; encrypted-media; fullscreen');
     frame.setAttribute('referrerpolicy','strict-origin-when-cross-origin');
-    frame.src='https://www.youtube-nocookie.com/embed/'+id+'?autoplay=1&controls=1&playsinline=1&enablejsapi=1&origin='+encodeURIComponent(location.protocol+'//'+location.host)+suffix;
+    frame.src='https://www.youtube-nocookie.com/embed/'+id+'?autoplay=1&controls=0&playsinline=1&enablejsapi=1&origin='+encodeURIComponent(location.protocol+'//'+location.host)+suffix;
     el('slot').appendChild(frame);cinema();
 
     if(single)return;

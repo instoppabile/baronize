@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {runInNewContext} from 'node:vm';
 import {remote} from '../app/legacy/tv.ts';
 
-test('TV: down moves through both home rails and opens the player playlist',()=>{
+test('TV: default pointer steering, held arrows, playlist boundaries, visuals and menu',()=>{
   type Point = {clientX:number, clientY:number};
   type MockNode = {
     id:string, hidden:boolean, offsetWidth:number, value:string, parentNode:object,
@@ -11,7 +11,7 @@ test('TV: down moves through both home rails and opens the player playlist',()=>
     setAttribute?():void, onclick?:(point:Point)=>void, click?():void
   };
   type RemoteEvent = Partial<Point> & {
-    key?:string, keyCode?:number, button?:number, isTrusted?:boolean,
+    repeat?:boolean,key?:string, keyCode?:number, button?:number, isTrusted?:boolean,
     preventDefault():void, stopImmediatePropagation():void
   };
   type Listener = (event?:RemoteEvent)=>void;
@@ -26,53 +26,106 @@ test('TV: down moves through both home rails and opens the player playlist',()=>
     return nodes[id]??={id,hidden:true,offsetWidth:100,value:'',parentNode:{},children:[],
       focus(){document.activeElement=this},querySelectorAll(){return this.children}};
   }
+  let clock=1000,playing=true,scene=0;
   const sandbox={el,document,window:{addEventListener(k:string,f:Listener){handlers[k]=f}},linkInput:el('v'),
-    location:{search:'?remote=tizen&debugRemote=1'},frame:null as object|null,clearTimeout(){},setTimeout(){},
-    bar:el('bar'),pause:el('pause'),trackIndex:0,queueState(){ctx.songs=['one','two']}};
+    location:{search:''},visualsOn:false,Date:{now:()=>clock},setVisuals(on:boolean){ctx.visualsOn=on},togglePlayback(){playing=!playing},frame:null as object|null,clearTimeout(){},setTimeout(){},
+    trackIndex:0,queueState(){ctx.songs=Array.from({length:21},(_,i)=>'song'+(i+1))}};
   el('search').children=[el('q')];
   el('home').children=[el('q'),el('mine1'),el('community1')];
   el('homeMine').children=[el('mine1')];
   el('homeCommunity').children=[el('community1')];
+  el('menu').children=[el('searchPage'),el('linkPage')];
+  el('links').children=[el('v')];
+  el('linkPage').click=()=>el('linkPage').onclick?.({clientX:0,clientY:0});
+  el('sceneNext').click=()=>scene++;
+  el('scenePrev').click=()=>scene--;
   runInNewContext(remote,sandbox);
   // Globals installed by the legacy script in the VM.
   const ctx=sandbox as typeof sandbox & {
-    show(index:number):void, diagnostic:{textContent:string},
-    renderCards(box:MockNode):void, lastStep:number, songs:string[]
+    show(index:number):void, advance?:number,probe?:number,viz:{state():void,video():void},cinemaOwnsScreen:boolean,
+    renderCards(box:MockNode,items:{videoId:string}[]):void, songs:string[]
   };
   ctx.show(0);
   assert.equal(document.activeElement.id,'q');
-  handlers.mousemove();
-  assert.equal(ctx.diagnostic.textContent,'KEY - | UP - | POINTER 1');
-  const press=(key:string)=>handlers.keydown({key,preventDefault(){},stopImmediatePropagation(){}});
+  const press=(key:string)=>handlers.keydown({key,repeat:false,preventDefault(){},stopImmediatePropagation(){}});
   press('ArrowDown');
   const release=(key:string)=>handlers.keyup({key,preventDefault(){},stopImmediatePropagation(){}});
   release('ArrowDown');
-  handlers.mousemove();
-  assert.equal(ctx.diagnostic.textContent,'KEY 40 | UP 40 | POINTER 2');
   assert.equal(document.activeElement.id,'mine1');
   release('Down');
   assert.equal(document.activeElement.id,'community1');
   ctx.frame={};
-  ctx.renderCards=box=>{box.children=[el('song1'),el('song2')]};
+  ctx.renderCards=(box,items)=>{box.children=items.map(x=>el(x.videoId))};
   handlers.keydown({keyCode:40,preventDefault(){},stopImmediatePropagation(){}});
   assert.equal(el('tracks').hidden,false);
   assert.equal(document.activeElement.id,'song1');
   press('ArrowRight');
   assert.equal(document.activeElement.id,'song2');
-  el('pointerMode').setAttribute=()=>{};
-  const pointer=el('pointerMode');
-  assert.ok(pointer.onclick);
-  pointer.onclick({clientX:200,clientY:100});
-  const move=(clientX:number,clientY:number)=>handlers.mousemove({clientX,clientY,preventDefault(){},stopImmediatePropagation(){}});
-  ctx.frame=null;
+  const holdRight=()=>handlers.keydown({key:'ArrowRight',repeat:true,preventDefault(){},stopImmediatePropagation(){}});
+  holdRight();
+  assert.equal(document.activeElement.id,'song2');
+  clock+=340;
+  for(let i=0;i<20;i++){holdRight();clock+=125;}
+  assert.equal(document.activeElement.id,'song21');
+  press('ArrowLeft');
+  assert.equal(document.activeElement.id,'song20');
+  for(let i=0;i<21;i++)press('ArrowLeft');
+  assert.equal(document.activeElement.id,'song1');
+  assert.equal(el('menu').hidden,true);
+  press('ArrowUp');
+  press('Enter');
+  assert.equal(playing,false);
+  press('Enter');
+  assert.equal(playing,true);
+  press('ArrowUp');
+  assert.equal(ctx.visualsOn,true);
+  press('ArrowRight');
+  assert.equal(scene,1);
+  press('ArrowLeft');
+  assert.equal(scene,0);
+  press('ArrowDown');
+  assert.equal(ctx.visualsOn,false);
+  assert.equal(el('tracks').hidden,true);
+  press('ArrowLeft');
+  assert.equal(el('menu').hidden,false);
+  assert.ok(ctx.frame);
+  press('ArrowRight');
+  assert.equal(el('menu').hidden,true);
+  assert.ok(ctx.frame);
+  press('ArrowLeft');
+  press('ArrowDown');
+  Object.assign(ctx,{player:null,advance:0,probe:0});
+  ctx.viz={state(){},video(){}};
+  ctx.cinemaOwnsScreen=false;
+  press('Enter');
+  assert.equal(ctx.frame,null);
+  assert.equal(document.activeElement.id,'v');
+  press('ArrowLeft');
+  assert.equal(el('menu').hidden,true);
+  press('Escape');
+  const move=(clientX:number,clientY:number,dt=20)=>{
+    clock+=dt;
+    handlers.mousemove({clientX,clientY,preventDefault(){},stopImmediatePropagation(){}});
+  };
+  move(200,100);
   move(200,110);
   assert.equal(document.activeElement.id,'mine1');
+  const cards=Array.from({length:20},(_,i)=>el('mine'+(i+1)));
+  el('homeMine').children=cards;
+  move(210,110);
+  move(220,110);
+  assert.equal(document.activeElement.id,'mine2');
+  move(230,110,150);
+  assert.equal(document.activeElement.id,'mine3');
+  for(let i=1;i<=55;i++)move(230+i*5,110,60);
+  assert.equal(document.activeElement.id,'mine20');
+  move(495,110);
+  assert.equal(document.activeElement.id,'mine19');
+  for(let i=1;i<=55;i++)move(495-i*5,110,60);
+  assert.equal(document.activeElement.id,'mine1');
+  assert.equal(el('menu').hidden,true);
   let clicked=false;
   el('mine1').click=()=>{clicked=true};
   handlers.click({button:0,isTrusted:true,preventDefault(){},stopImmediatePropagation(){}});
   assert.equal(clicked,true);
-  ctx.frame={};el('tracks').hidden=true;ctx.lastStep=0;
-  move(200,120);
-  assert.equal(el('tracks').hidden,false);
-  assert.equal(document.activeElement.id,'song1');
 });
