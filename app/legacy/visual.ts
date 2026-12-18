@@ -11,7 +11,9 @@ function createVisual(){
     var value=rhythm && rhythm.read(player,Date.now());
     var hidden=!value||!value.running;
     if(tap.hidden!==hidden)tap.hidden=hidden;
-    return value;
+    // Slow TV iframes can stop reporting time while audio keeps playing.
+    // Use the free-running ambient clock until a fresh sample arrives.
+    return hidden && !paused ? null : value;
   }
   tap.onclick=function(){
     if(!rhythm)return;

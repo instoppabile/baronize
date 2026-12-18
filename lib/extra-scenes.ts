@@ -102,7 +102,7 @@ const helix:Effect=(c,w,h,r,t,b,m,a,seconds=0)=>{
 };
 
 const caldera:Effect=(c,w,h,r,t,b,m,a)=>{
-  const vent=.48*r;
+  const vent=h/2-(h/2-.48*r)/3;
   const span=max(w*.55,1.8*r);
   c.translate(0,vent);
   c.globalCompositeOperation='lighter';
@@ -118,29 +118,47 @@ const caldera:Effect=(c,w,h,r,t,b,m,a)=>{
   c.globalCompositeOperation='source-over';
   c.save();
   c.scale(1,.21);
-  light(c,0,0,.68*r,'#ff6308');
+  light(c,0,0,.97*r,'#ff6308');
   c.fillStyle='#ffae26';
-  dot(c,0,0,.195*r);
+  dot(c,0,0,.45*r);
   c.restore();
 
   // Each clast leaves a different point in the vent and falls behind the rim.
   c.lineCap='round';
   c.globalCompositeOperation='lighter';
-  for(let i=1;i<=480;i++){
+  // Overlapping jets break up into droplets above the molten pool.
+  for(let j=0;j<39;j++){
+    const root=.39*sin(j*17);
+    const pulse=.5+.5*sin(t*3.1+j*.73+sin(t*1.7+j));
+    const height=(.22+.48*pulse+.26*b)*(1-.98*abs(root));
+    for(let k=0;k<15;k++){
+      const u=k/15;
+      const x=root*(1+.44*u)+u*(.038*sin(j+t*2)+.019*sin(11*u-t*5+j));
+      const y=-u*height;
+      c.globalAlpha=(1-u)*.55;
+      c.fillStyle=k<4?'#ff8b16':k<9?'#ff5306':'#f82d03';
+      dot(c,x*r,y*r,r*(.053-.046*u)*(.9+.16*sin(j+9*u-t*7)));
+    }
+  }
+  for(let i=1;i<=520;i++){
     const speed=.27+.087*sin(i);
     const p=(t*speed+i*.618034)%1;
-    const q=max(0,p-(.006+.012*a)*(1+.5*cos(i)));
-    const height=(.115+.86*(.27/speed)*(.27/speed)*.5)*(.8+.36*b);
-    const origin=.143*sin(i*71);
-    const vx=sin(i*37)*(.47+.46*m)+origin;
+    const q=max(0,p-(.01+.016*a)*(1+.5*cos(i)));
+    const height=(.16+.51*(.27/speed)*(.27/speed))*(.92+.19*b);
+    const origin=.391*sin(i*71);
+    const vx=sin(i*37)*(.72+.42*m)+origin;
     const wind=.19*sin(t-p/speed);
     const x0=r*(origin+vx*q+wind*q*q);
     const y0=-r*q*(4*height*(1-q)-.58*q);
     const x1=r*(origin+vx*p+wind*p*p);
     const y1=-r*p*(4*height*(1-p)-.58*p);
-    const size=max(.7,r*(.005+.004*cos(i*13)));
+    const size=max(.7,r*(.007+.005*cos(i*13)));
     c.globalAlpha=(1-p*p)*.95;
-    if(i%9===0) light(c,x1,y1,size*5,'#b52e04');
+    if(i%7===0){
+      light(c,x1,y1,size*5,'#ce3505');
+      c.fillStyle=p<.48?'#ffcf55':'#f44909';
+      dot(c,x1,y1,size*.83);
+    }
     c.lineWidth=size;
     c.strokeStyle=p<.19?'#ffe89a':p<.48?'#ff8b21':p<.69?'#ff4710':'#b42409';
     c.beginPath();c.moveTo(x0,y0);c.lineTo(x1,y1);c.stroke();
@@ -156,14 +174,14 @@ const caldera:Effect=(c,w,h,r,t,b,m,a)=>{
   c.lineTo(-span,.46*r+.34*(span-r));
   for(let i=-140;i<=140;i++){
     const x=i/140;
-    const d=max(0,abs(x)-.19);
-    const rim=.036*cos(x*8)+.006*sin(x*131)+.004*cos(x*239);
+    const d=max(0,abs(x)-.45);
+    const rim=.052*cos(x*3.49)+.006*sin(x*131)+.004*cos(x*239);
     const flank=d*(.69-.16*d)+.017*sin(28*d+x)+.009*cos(97*x);
     c.lineTo(x*r,r*(d>0?flank:rim));
   }
   c.lineTo(span,.46*r+.34*(span-r));
   c.lineTo(span,h);c.closePath();
-  const rock=c.createLinearGradient(0,-.015*r,0,.64*r);
+  const rock=c.createLinearGradient(0,-.015*r,0,.21*r);
   rock.addColorStop(0,'#963615');
   rock.addColorStop(.1,'#451811');
   rock.addColorStop(.38,'#1b1013');
@@ -173,124 +191,138 @@ const caldera:Effect=(c,w,h,r,t,b,m,a)=>{
   for(let j=-16;j<=16;j++){
     const x=j/16;
     c.fillStyle=j%2?'rgba(0,0,6,.47)':'rgba(255,87,20,.055)';
-    c.beginPath();c.moveTo(.19*x*r,0);
+    c.beginPath();c.moveTo(.45*x*r,0);
     c.lineTo(r*(x*.5+.045*sin(j)),r*.27);
     c.lineTo(r*x*1.6,r*.81);
     c.lineTo(r*(x-.13)*.49,r*.28);
     c.closePath();c.fill();
   }
-  // Narrow, cooling rivulets thread down the front face.
+  // Hot pulses accelerate down fixed channels under a darker cooling crust.
   c.globalCompositeOperation='lighter';
-  for(let j=0;j<5;j++){
-    const offset=[-.16,-.09,.025,.11,.17][j];
-    const length=[.32,.19,.54,.24,.41][j];
-    for(let i=0;i<2;i++){
-      const lava=c.createLinearGradient(0,0,0,r*length);
-      lava.addColorStop(0,i?'#ffb127':'#ac2405');
-      lava.addColorStop(.45,'#e42b04');
-      lava.addColorStop(1,'transparent');
-      c.strokeStyle=lava;
-      c.globalAlpha=(i ? .86:.22)*(.86+.14*sin(t*2+j));
-      c.lineWidth=max(.7,r*(i ? .005:.024));
-      c.beginPath();
-      for(let k=0;k<=40;k++){
-        const y=k*length/40;
-        const x=offset*(1+4*y)+.012*sin(y*51+j)+.005*sin(y*137+3*j);
-        c.lineTo(x*r,y*r);
-      }
-      c.stroke();
+  c.lineJoin='round';
+  for(let j=0;j<9;j++){
+    const offset=-.4+j*.1+.018*sin(j*29);
+    const length=.19+.12*cos(j*5)+.07*b;
+    const width=.014+.023*(.5+.5*cos(j*13));
+    for(let k=0;k<34;k++){
+      const y=k*length/34;
+      const x=offset*(1+2.6*y)+.011*sin(y*64+j)+.005*sin(y*153+3*j);
+      const heat=.5+.5*cos(42*Math.sqrt(y+.01)-t*(4+.6*sin(j))+j);
+      const radius=r*width*(1-.63*k/34)*(.76+.24*heat+.12*sin(117*y+j));
+      c.globalAlpha=1-k/34;
+      c.fillStyle='#771303';
+      dot(c,x*r,y*r,radius);
+      c.fillStyle=heat>.68?'#ff9b19':'#ed3606';
+      dot(c,x*r,y*r,radius*(.28+.32*heat));
     }
   }
 };
 
-const roseSeed=Math.random()*1000;
+// Each column is a glass colour, from the deepest shade to the highlight.
+// Interpolate corresponding panes together so the gold stays warm.
+const glassPalettes=[
+  ['151c51','254ca7','288db5','75dfdf','b44376','f6c577'],
+  ['291645','633787','ac4275','f38f86','4269af','ffdb9a'],
+  ['0b2942','125b70','19988d','83dfbd','5151a5','f6bd70'],
+  ['231844','403489','8066cd','d7bafa','247e9b','ffd58a']
+].map(row=>row.map(hex=>parseInt(hex,16)));
+
+const roseSeed=Math.random()*turn;
 const cathedral:Effect=(c,w,h,r,t,b,m,a,seconds=0)=>{
-  const hue=204+seconds*3;
-  c.rotate(.055*t);
+  const cycle=seconds/26, index=Math.floor(cycle)%glassPalettes.length;
+  const blend=.5-.5*cos(turn*.5*(cycle%1));
+  const glass=glassPalettes[index].map((from,i)=>{
+    const to=glassPalettes[(index+1)%glassPalettes.length][i];
+    const rgb=[16,8,0].map(k=>Math.round(((from>>k)&255)*(1-blend)+((to>>k)&255)*blend));
+    return 'rgb('+rgb.join(',')+')';
+  });
+  const phase=seconds*.32+t*.045+roseSeed, step=turn/12;
+  const lead='#090b1c',gold='#e2b778';
   c.scale(r,r);
-  c.lineWidth=max(.003,1.1/r);
-  light(c,0,0,1.25,'hsl('+hue+',75%,18%)');
-
-  // Keep the tracery fixed while individual rings change independently.
-  for(let i=0;i<5;i++){
-    const radius=[.115,.35,.64,.915,.96][i];
-    c.strokeStyle='hsl('+(hue+i*28)+',75%,70%)';
-    c.beginPath();c.arc(0,0,radius,0,turn);c.stroke();
+  c.lineJoin='round';
+  light(c,0,0,1.42,glass[1]);
+  c.fillStyle=lead;dot(c,0,0,.965);
+  function ring(x:number,radius:number,width:number,color:string){
+    c.strokeStyle=color;c.lineWidth=width;
+    c.beginPath();c.arc(x,0,radius,0,turn);c.stroke();
   }
-  for(let i=0;i<72;i++){
-    const angle=i*turn/72;
-    c.fillStyle='hsl('+(hue+45*(i%3))+',94%,'+(48+20*a)+'%)';
-    dot(c,.937*cos(angle),.937*sin(angle),.011+.005*b);
+  function lancet(inner:number,outer:number,width:number){
+    const d=outer-inner;
+    c.beginPath();c.moveTo(inner,0);
+    c.bezierCurveTo(inner+d*.42,-width,outer-d*.28,-width*1.65,outer,0);
+    c.bezierCurveTo(outer-d*.28,width*1.65,inner+d*.42,width,inner,0);
+    c.closePath();
   }
 
-  function ring(layer:number,epoch:number,opacity:number){
-    if(opacity<=0) return;
-    // One seed per design, shared by every sector for radial symmetry.
-    function pick(slot:number){
-      const n=sin(roseSeed+layer*71.3+epoch*37.7+slot*13.9)*43758.5453;
-      return n-Math.floor(n);
-    }
-    const count=[8,10,12,16][Math.floor(pick(1)*4)]*(layer===2?2:1);
-    const inner=[.12,.355,.645][layer];
-    const outer=[.345,.635,.91][layer];
-    const span=outer-inner;
-    const center=inner+span*(.42+.16*pick(2));
-    const width=center*sin(PI/count)*(.78+.14*pick(3)+.07*m);
-    const style=Math.floor(pick(4)*3);
-    const tint=hue+layer*47+pick(5)*55;
-    const offset=30+pick(6)*65;
-    c.save();
-    c.globalAlpha=opacity;
-    c.rotate(pick(7)*turn/count+.045*sin(t*.4+layer*2));
-    for(let i=0;i<count;i++){
-      c.rotate(turn/count);
-      const color=tint+(i%2)*offset;
-      c.strokeStyle='hsl('+color+',95%,78%)';
-      c.fillStyle='hsl('+color+',89%,'+(23+12*a+6*sin(t+layer))+ '%)';
-      c.beginPath();
-      c.moveTo(inner,0);
-      if(style===0){
-        // Pointed Gothic arches.
-        c.bezierCurveTo(center,-width*1.35,center,-width*1.35,outer,0);
-        c.bezierCurveTo(center,width*1.35,center,width*1.35,inner,0);
-      }else if(style===1){
-        // Faceted panes.
-        c.lineTo(center-span*.13,-width*.74);c.lineTo(center+span*.16,-width);
-        c.lineTo(outer,0);
-        c.lineTo(center+span*.16,width);c.lineTo(center-span*.13,width*.74);
-      }else{
-        // Paired lobes with a narrow waist.
-        for(let side=-1;side<=1;side+=2){
-          const start=side<0?inner:outer, end=side<0?outer:inner;
-          c.quadraticCurveTo((start+center)/2,side*width*1.45,center,side*width*.38);
-          c.quadraticCurveTo((end+center)/2,side*width*1.45,end,0);
-        }
-      }
-      c.closePath();c.fill();c.stroke();
-      const jewel=Math.min(width,span*.42)*(.3+.23*pick(8)+.09*b);
-      c.fillStyle='hsl('+(color+offset)+',96%,62%)';
-      dot(c,center,0,jewel);
-      c.stroke();
-      if(pick(9)>.42){
-        c.fillStyle='#ffedbf';
-        dot(c,inner+.21*span,0,.008);
-        dot(c,outer-.21*span,0,.008);
+  // Build one shifting lattice. Reflect the same cut across all 24 half-sectors.
+  const nodes=[];
+  for(let i=0;i<9;i++){
+    const x=.08+i*.108+.05*sin(phase+i*1.21);
+    nodes.push([x,.082+.062*cos(phase*1.32+i*1.68),.22+.045*sin(i-phase)]);
+  }
+  c.rotate(.035*sin(seconds*.14));
+  for(let j=0;j<12;j++){
+    c.rotate(step);
+    lancet(.147,.872,.147);
+    c.fillStyle=glass[0];c.fill();
+    c.save();c.clip();
+    for(let side=0;side<2;side++){
+      c.scale(1,-1);
+      c.strokeStyle=lead;c.lineWidth=.006;
+      for(let i=0;i<8;i++){
+        const [x,y,z]=nodes[i], [u,v,q]=nodes[i+1];
+        const shade=(i+1)%4;
+        c.fillStyle=glass[shade];
+        c.beginPath();c.moveTo(x,0);c.lineTo(u,0);c.lineTo(u,v);c.closePath();c.fill();c.stroke();
+        c.fillStyle=glass[(i+3)%5];
+        c.beginPath();c.moveTo(x,0);c.lineTo(u,v);c.lineTo(x,y);c.closePath();c.fill();c.stroke();
+        c.fillStyle=glass[i%2?1:4];
+        c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.lineTo(u,q);c.lineTo(x,z);c.closePath();c.fill();c.stroke();
       }
     }
+    const focus=.49+.18*sin(phase*.89);
+    light(c,focus,0,.21+.04*m,'rgba(255,244,218,.36)');
     c.restore();
+    lancet(.147,.872,.147);
+    c.strokeStyle=gold;c.lineWidth=.005;c.stroke();
+    lancet(.24,.795,.069+.027*cos(phase));
+    c.strokeStyle=lead;c.lineWidth=.012;c.stroke();
+    c.strokeStyle=glass[5];c.lineWidth=.003;c.stroke();
+    c.fillStyle=glass[5];dot(c,focus,0,.021+.007*a);
+    ring(focus,.029+.007*a,.008,lead);
+
+    // Quatrefoils between the pointed arches.
+    c.save();c.rotate(step/2);c.translate(.745,0);
+    c.fillStyle=glass[0];dot(c,0,0,.102);
+    ring(0,.103,.005,gold);
+    c.rotate(-phase*.23);
+    for(let k=0;k<4;k++){
+      c.rotate(PI/2);c.fillStyle=glass[k%2?2:4];dot(c,.054,0,.038);
+      ring(.054,.038,.004,glass[3]);
+    }
+    c.fillStyle=glass[5];dot(c,0,0,.022);c.restore();
   }
 
-  for(let layer=0;layer<3;layer++){
-    const cycle=seconds/[13,17,21][layer]+layer*.29;
-    const epoch=Math.floor(cycle);
-    const u=max(0,(cycle-epoch-.7)/.3);
-    const blend=u*u*(3-2*u);
-    ring(layer,epoch,1-blend);
-    ring(layer,epoch+1,blend);
+  // Fixed masonry and a counter-rotating inner flower.
+  for(const d of [.876,.893,.951,.962])ring(0,d,.005,gold);
+  for(let i=0;i<72;i++){
+    c.rotate(turn/72);
+    c.fillStyle=glass[i%3===0?5:i%2?2:4];
+    c.beginPath();c.moveTo(.899,0);c.lineTo(.922,-.034);
+    c.lineTo(.945,0);c.lineTo(.922,.034);c.closePath();c.fill();
   }
-  light(c,0,0,.19+.1*b,'#fffacf');
-  c.fillStyle='#fff3cd';
-  dot(c,0,0,.035+.018*b);
+  c.fillStyle=lead;dot(c,0,0,.247);
+  ring(0,.244,.006,gold);ring(0,.228,.004,glass[3]);
+  c.rotate(-.16*phase);
+  for(let i=0;i<12;i++){
+    c.rotate(step);lancet(.047,.222,.036);
+    c.fillStyle=glass[i%2?4:2];c.fill();
+    c.strokeStyle=glass[5];c.lineWidth=.004;c.stroke();
+    c.fillStyle=glass[3];dot(c,.15+.028*sin(phase*1.4),0,.012);
+  }
+  light(c,0,0,.135+.046*b,glass[5]);
+  ring(0,.061,.009,lead);
+  c.fillStyle='#fff3ce';dot(c,0,0,.038+.009*b);
 };
 
 const rainSeed=Math.random()*1000;

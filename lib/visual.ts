@@ -1,6 +1,8 @@
 import { translucent } from './visual-color.ts';
 import { createAmbient } from './ambient.ts';
-import { extraScenes } from './extra-scenes.ts';
+import { kineticScenes } from './kinetic-scenes.ts';
+import { extraScenes as previousScenes } from './extra-scenes.ts';
+const extraScenes = [...previousScenes,...kineticScenes];
 const { sin, cos, PI, exp, min, max } = Math;
 const tau = PI * 2;
 const hueDrift = { degrees: 14, seconds: 36 };
@@ -32,7 +34,22 @@ function createWarpPalette(){
 }
 
 const originals = ['Prism EQ','Spectrum','Halo','Silk','Warp','Eclipse','Outrun','Medusa','Tesseract','Space Traveller','Nebula','Papillon','Tesla'];
-export const scenes = [...originals,...extraScenes.map(effect=>effect.name)];
+// Keep renderer IDs stable when rearranging the shared web and TV picker.
+const rendererNames = [...originals,...extraScenes.map(effect=>effect.name)];
+export const scenes = [
+  'Prism EQ','Spectrum','Monolith',
+  'Silk','Chiffon','Platinum','Aurora',
+  'Dunes','Caldera','Outrun',
+  'Warp','Space Traveller','Nebula','Eclipse','Orrery',
+  'Halo','Cathedral','Mosaic','Chrysalis',
+  'Papillon','Murmuration','Medusa','Opal','Drops',
+  'Tesla','Helix','Tesseract',
+  'Parallax','Roulette','Phantom Trot'
+];
+const rendererIds = scenes.map(name=>rendererNames.indexOf(name));
+if(rendererNames.length!==scenes.length || rendererNames.some(name=>scenes.indexOf(name)<0)){
+  throw new Error('Scene picker and renderers are out of sync');
+}
 const palettes = [
   ['#51faff','#6384ff','#cc6bff','#ff658f'],
   ['#37ffba','#9cfe58','#ffcd48','#ff583b'],
@@ -77,8 +94,9 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
   const pixels=[768*432,960*540,1280*720,1920*1080];
   const density=[.25,.45,.7,1];
   let quality=tv?2:3, slow=0, fast=0, stopped=false;
-  const scene=index-2;
-  const extra=extraScenes[index-originals.length];
+  const renderer=rendererIds[index];
+  const scene=renderer-2;
+  const extra=extraScenes[renderer-originals.length];
   const warpPalette=scene===2 ? createWarpPalette() : null;
   const levels=new Float32Array(1024), peaks=new Float32Array(1024);
   const fft=new Float32Array(1024);
@@ -141,7 +159,8 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
     if(!still) t+=dt*(.42+bass*1.6)+intro*dt*3;
     // Shift the entire canvas at a steady pace, independent of the beat.
     if(!still) hueTime+=dt;
-    const hue=scene===10 || extra || warpPalette || school || scene===0 || scene===1 ? 0 : hueDrift.degrees*sin(tau*hueTime/hueDrift.seconds);
+    const haloState=haloLight ? haloLight(still?0:dt) : null;
+    const hue=haloState ? haloState.hue : scene===10 || extra || warpPalette || school || scene===1 ? 0 : hueDrift.degrees*sin(tau*hueTime/hueDrift.seconds);
     canvas.style.filter=`hue-rotate(${hue.toFixed(2)}deg)`;
     ctx.setTransform(canvas.width/w,0,0,canvas.height/h,canvas.width/2,canvas.height/2);
     ctx.globalCompositeOperation='source-over';
@@ -151,7 +170,7 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
       ctx.save();
       ctx.globalAlpha=1;
       ctx.translate(0,(top-bottom)/2);
-      extra.draw(ctx,w,h,min(safeW,safeH)/2,t,bass,mid,high,hueTime);
+      extra.draw(ctx,w,extra.name==='Caldera'?safeH:h,min(safeW,safeH)/2,t,bass,mid,high,hueTime,still || sync?.running===false);
       ctx.restore();
       return;
     }
@@ -163,11 +182,11 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
       ctx.restore();
       return;
     }
-    if(haloLight){
+    if(haloState){
       ctx.save();
       ctx.translate(0,(top-bottom)/2);
       ctx.scale(1-.62*intro,1-.62*intro);
-      drawHalo(ctx,haloLight(still?0:dt),safeW,safeH,t,bass,mid,high,hueTime);
+      drawHalo(ctx,haloState,safeW,safeH,t,bass,mid,high,hueTime);
       ctx.restore();
       return;
     }
@@ -290,7 +309,7 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
     resize:resizeCanvas,
     pause(value:boolean){
       paused=value;
-      if(value) cancelAnimationFrame(frame);
+      if(value && !(extra && 'illusion' in extra && extra.illusion)) cancelAnimationFrame(frame);
       else refresh();
     },
     destroy
@@ -453,15 +472,21 @@ function createHaloCycle(){
   const palette=['#00eaff','#1760ff','#912aff','#ff1945','#ff8200','#ffed00','#00ff63'];
   const first=Math.floor(Math.random()*palette.length);
   let count=1, direction=1;
-  const hold=()=>3+Math.random()*6;
+  const hold=()=>7+Math.random()*2;
+  const speed=(n:number,seconds:number)=>360*Math.pow(1/12,(n-1)/6)/seconds;
   const fade=()=>2+Math.random()*3;
-  let elapsed=-hold(), duration=fade();
-  const state={light,colors:palette.map(()=>palette[first]),dirty:true};
+  let seconds=hold(), nextSeconds=hold(), elapsed=-seconds, duration=fade();
+  const state={light,colors:palette.map(()=>palette[first]),dirty:true,hue:0};
   return (dt:number)=>{
+    const steady=min(dt,max(0,-elapsed));
     elapsed+=dt;
-    if(elapsed<=0) return state;
-    const u=min(1,elapsed/duration);
+    const u=max(0,min(1,elapsed/duration));
     const blend=u*u*(3-2*u);
+    // Blend angular speeds through the fade without resetting the hue.
+    const current=speed(count,seconds);
+    const target=speed(count+direction,nextSeconds);
+    state.hue=(state.hue+current*steady+(current+(target-current)*blend)*(dt-steady))%360;
+    if(elapsed<=0) return state;
     // Fixed angular slots keep the other hues stationary during a fade.
     const n=direction>0?count:count-1;
     const colors=state.colors;
@@ -476,7 +501,9 @@ function createHaloCycle(){
       count+=direction;
 
       if(count===1 || count===palette.length) direction*=-1;
-      elapsed=-hold();
+      seconds=nextSeconds;
+      nextSeconds=hold();
+      elapsed=-seconds;
       duration=fade();
     }
     return state;

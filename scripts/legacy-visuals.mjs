@@ -3,7 +3,7 @@ import {readFileSync, mkdirSync, writeFileSync} from 'node:fs';
 
 // Isolate module scopes and downlevel the same renderers used by React.
 let bundle = '(function(){ "use strict"; var modules={}; function require(id){return modules[id];}\n';
-for(const name of ['rhythm','visual-color','ambient','extra-scenes','visual']){
+for(const name of ['rhythm','visual-color','ambient','extra-scenes','kinetic-scenes','visual']){
   const fileName = 'lib/'+name+'.ts';
   const result = ts.transpileModule(readFileSync(fileName,'utf8'),{
     fileName, reportDiagnostics:true,
