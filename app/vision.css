@@ -6,8 +6,6 @@
 .vision{--light:#8cfaff;position:relative;isolation:isolate;height:clamp(420px,51vw,660px);background:#04050b;border-top:1px solid #ffffff12;overflow:hidden}
 .vision.v3{--light:#bdff83}
 .vision.v4{--light:#ff95ae}
-.vision:fullscreen,.vision.expanded{width:100vw;height:100vh;width:100dvw;height:100dvh;max-width:none;max-height:none;border:0;border-radius:0}
-.vision.expanded{position:fixed;inset:0;z-index:9999}
 .vision canvas{display:block;width:100%;height:100%;animation:ignite .65s ease-out}
 @keyframes ignite{from{opacity:.2;filter:brightness(2)}to{opacity:1;filter:brightness(1)}}
 .vision-head,.vision-dock,.vision button,.vision-head span{display:flex;align-items:center}
@@ -43,7 +41,6 @@
 .vision.v1{--light:#ff9aff}
 .vision.v2{--light:#8cfaff}
 .vision-head{top:max(12px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right))}
-body:has(.vision.expanded){overflow:hidden}
 @media(max-height:400px){.vision-dock{bottom:max(5px,env(safe-area-inset-bottom))}.vision-head{top:max(5px,env(safe-area-inset-top))}}
 
 /* Keep the listening flow stacked: visual, input, player, supporting content. */
@@ -68,3 +65,37 @@ header + .visualizer-box{margin-top:28px}
 
 .recent-pagination{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:24px}
 .recent-pagination>span,.recent-card-bottom time{font-size:12px;color:var(--muted)}
+
+.vision-bottom {
+  position:absolute;inset:auto max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+  display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px;
+}
+.vision-bottom .vision-dock {position:static;transform:none;grid-column:2}
+.track-title {min-width:0;font:600 14px/1.4 system-ui;color:white;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 5px #000}
+.track-controls,.view-switch {display:flex;align-items:center;gap:2px;background:#090c17db;border:1px solid #ffffff26;border-radius:32px;padding:4px;justify-self:end}
+.vision .track-controls button {width:38px;padding:0;border:0}
+.vision .view-switch button {width:auto;padding:0 14px;border:0}
+.vision button:disabled {opacity:.35;cursor:default}
+.vision button.primary,.vision .view-switch button[aria-pressed=true] {background:var(--lime,#d5fb75);color:#101408}
+.vision-head {justify-content:flex-end}
+.vision-head .track-title {flex:1}
+main[data-screen=cinema] .vision-head {
+  inset:0 0 auto;background:#0d0e10ed;gap:12px;
+  padding:max(8px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) 8px max(14px,env(safe-area-inset-left))
+}
+@media(max-width:800px){
+  .vision-bottom {grid-template-columns:minmax(0,1fr);justify-items:center;gap:5px}
+  .vision-bottom .vision-dock {grid-column:1}
+  .vision-bottom .track-controls {justify-self:center}
+  .track-title {max-width:100%;font-size:12px}
+  .track-title:empty {display:none}
+  main[data-screen] .vision-head span {display:none}
+  main[data-screen=cinema] .vision-head {justify-content:center;flex-wrap:wrap;gap:5px}
+  .vision-head .track-title,.vision-head img {display:none}
+  .vision .track-controls button {width:34px;height:34px}
+  .vision .view-switch button {padding:0 10px;height:34px}
+}
+@media(max-height:420px){
+  .vision-bottom {bottom:max(4px,env(safe-area-inset-bottom))}
+  .vision-bottom .track-title {display:none}
+}

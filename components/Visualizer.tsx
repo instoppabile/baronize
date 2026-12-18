@@ -1,55 +1,80 @@
 'use client';
 import { useLanguage } from './LocaleProvider';
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { AudioCapture, AudioStatus } from '../lib/audio-capture.ts';
+import type { Track } from './YouTubeRadioPlayer';
 import { animate, scenes } from '../lib/visual.ts';
 
 
-export default function Visualizer({open,capture,status,playing,children}:{
-  children?:ReactNode; open:boolean; capture:RefObject<AudioCapture|null>; status:AudioStatus; playing:boolean;
+export default function Visualizer({open,capture,status,playing,mode,video,hasVideo,switchView,track,fullscreen}:{
+  mode:'cinema'|'visualizer'|null; video:boolean; hasVideo:boolean; track:Track|null;
+  switchView:(video:boolean)=>void; fullscreen:()=>void; open:boolean; capture:RefObject<AudioCapture|null>; status:AudioStatus; playing:boolean;
 }) {
   const { t } = useLanguage();
-  const stage=useRef<HTMLDivElement>(null);
+
   const canvas=useRef<HTMLCanvasElement>(null);
   const engine=useRef<ReturnType<typeof animate>|null>(null);
   const frozen=useRef(false);
   const active=useRef(playing);
   const [scene,setScene]=useState(0);
   const [paused,setPaused]=useState(false);
-  const [full,setFull]=useState(false);
-  const [expanded,setExpanded]=useState(false);
+  const [idle,setIdle]=useState(false);
+  const cinema=mode==='cinema';
   useEffect(()=>{active.current=playing;},[playing]);
   useEffect(()=>{
     if(!open || !canvas.current) return;
-    engine.current=animate(canvas.current,scene,()=>capture.current?.analyser??null,()=>active.current,frozen.current);
+    engine.current=animate(canvas.current,scene,()=>capture.current?.analyser??null,()=>active.current,!cinema && frozen.current);
     return ()=>{engine.current?.destroy();engine.current=null;};
-  },[open,scene,capture]);
+  },[open,scene,capture,cinema]);
   useEffect(()=>{frozen.current=paused;engine.current?.pause(paused);},[paused]);
   useEffect(()=>{
-    const sync=()=>setFull(document.fullscreenElement===stage.current);
-    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape')setExpanded(false);};
-    document.addEventListener('fullscreenchange',sync);
-    document.addEventListener('keydown',escape);
-    return ()=>{document.removeEventListener('fullscreenchange',sync);document.removeEventListener('keydown',escape);};
-  },[]);
-  async function fullscreen(){
-    if(expanded) return setExpanded(false);
-    if(document.fullscreenElement) return document.exitFullscreen();
-    try { await stage.current!.requestFullscreen(); } catch { setExpanded(true); }
+    if(!mode) { setIdle(false); return; }
+    let timer: ReturnType<typeof setTimeout>;
+    const wake=()=>{
+      clearTimeout(timer);
+      setIdle(false);
+      timer=setTimeout(()=>setIdle(true),10000);
+    };
+    const events=['pointermove','pointerdown','keydown','focusin'];
+    events.forEach(name=>document.addEventListener(name,wake,true));
+    wake();
+    return ()=>{
+      clearTimeout(timer);
+      events.forEach(name=>document.removeEventListener(name,wake,true));
+    };
+  },[mode]);
+  const player=track?.player;
+  function seek(delta:number){
+    if(player) player.seekTo(Math.max(0,player.getCurrentTime()+delta),true);
   }
+  function control(label:string,path:string,action:()=>void,disabled=false,primary=false){
+    return <button type="button" className={primary?'primary':''} aria-label={label} title={label} disabled={disabled} onClick={action}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d={path}/></svg>
+    </button>;
+  }
+  const transport=hasVideo && <div className="track-controls">
+    {control(t('Precedente','Previous'),'M5 5v14M19 5L8 12l11 7z',()=>player?.previousVideo(),!track?.playlist)}
+    {control(t('Indietro 10 secondi','Back 10 seconds'),'M12 5L3 12l9 7zM21 5l-9 7 9 7z',()=>seek(-10),!player)}
+    {control(playing?t('Pausa','Pause'):t('Riproduci','Play'),playing?'M8 5v14M16 5v14':'M6 4l13 8-13 8z',()=>playing?player?.pauseVideo():player?.playVideo(),!player,true)}
+    {control(t('Avanti 10 secondi','Forward 10 seconds'),'M3 5l9 7-9 7zM12 5l9 7-9 7z',()=>seek(10),!player)}
+    {control(t('Successivo','Next'),'M19 5v14M5 5l11 7-11 7z',()=>player?.nextVideo(),!track?.playlist)}
+  </div>;
+  const title=<strong className="track-title" title={track?.title}>{track?.title}</strong>;
   const label=paused?t("Visual in pausa", "Visuals paused"):status==='running'?'Audio live':status==='idle'||status==='selecting'?'Ambient':t("In attesa di audio", "Waiting for audio");
-  return <div ref={stage} className={'vision v'+scene+(expanded?' expanded':'')} role="region" aria-label={t("Visualizzatore musicale", "Music visualizer")}>
+  return <div data-idle={!!mode && idle} className={'vision v'+scene} role="region" aria-label={t("Visualizzatore musicale", "Music visualizer")}>
     {open && <canvas key={scene} ref={canvas} aria-hidden="true"/>}
-    {children}
     <div className="vision-head">
-      <span><i/>{label}</span>
-      <button type="button" aria-label={paused?t("Riprendi visual", "Resume visuals"):t("Pausa visual", "Pause visuals")} onClick={()=>setPaused(!paused)}>
-        <svg viewBox="0 0 24 24"><path d={paused?'M7 4L20 12 7 20Z':'M8 5V19 M16 5V19'}/></svg>
-      </button>
-      <button type="button" aria-label={full||expanded?t("Esci da schermo intero", "Exit full screen"):t("Schermo intero", "Full screen")} onClick={fullscreen}>
-        <svg viewBox="0 0 24 24"><path d={full||expanded?'M9 3V9H3 M15 3V9H21 M3 15H9V21 M15 21V15H21':'M3 9V3H9 M15 3H21V9 M3 15V21H9 M15 21H21V15'}/></svg>
-      </button>
+      {cinema ? <><img src="/icon.svg#on-dark" width="36" height="36" alt="Baronize"/>{title}{transport}</> :
+        !video && <span><i/>{label}</span>}
+      {mode && hasVideo && <div className="view-switch">
+        <button type="button" aria-pressed={video} onClick={()=>switchView(true)}>Video</button>
+        <button type="button" aria-pressed={!video} onClick={()=>switchView(false)}>Visuals</button>
+      </div>}
+      {!video && !cinema && control(paused?t('Riprendi visual','Resume visuals'):t('Pausa visual','Pause visuals'),paused?'M7 4L20 12 7 20Z':'M8 5V19 M16 5V19',()=>setPaused(!paused))}
+      {control(mode?t('Esci da schermo intero','Exit full screen'):t('Schermo intero','Full screen'),mode?'M9 3V9H3 M15 3V9H21 M3 15H9V21 M15 21V15H21':'M3 9V3H9 M15 3H21V9 M3 15V21H9 M15 21H21V15',fullscreen)}
     </div>
+    {!video && <div className="vision-bottom">
+      {!cinema && title}
     <div className="vision-dock" role="group" aria-label={t("Scena", "Scene")}>
       <button type="button" aria-label={t("Scena precedente", "Previous scene")} onClick={()=>setScene(i=>(i+scenes.length-1)%scenes.length)}>
         <svg viewBox="0 0 24 24"><path d="M15 5L8 12L15 19"/></svg>
@@ -66,5 +91,7 @@ export default function Visualizer({open,capture,status,playing,children}:{
         <svg viewBox="0 0 24 24"><path d="M9 5L16 12L9 19"/></svg>
       </button>
     </div>
+      {!cinema && transport}
+    </div>}
   </div>;
 }

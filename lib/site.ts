@@ -14,7 +14,6 @@ export function getProjectLinks() {
   }
   return {
     repository: httpsUrl(process.env.PUBLIC_REPOSITORY_URL) ?? 'https://github.com/instoppabile/baronize',
-    support: httpsUrl(process.env.BUY_ME_A_COFFEE_URL),
   };
 }
 

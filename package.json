@@ -23,6 +23,7 @@
   },
   "dependencies": {
     "next": "^16",
+    "qrcode": "^1.5.4",
     "react": "^19",
     "react-dom": "^19",
     "hls.js": "^1",
@@ -31,6 +32,7 @@
     "@opennextjs/cloudflare": "1.21.1"
   },
   "devDependencies": {
+    "@types/qrcode": "^1.5.5",
     "typescript": "^5",
     "@types/react": "^19",
     "@types/react-dom": "^19",

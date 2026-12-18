@@ -58,7 +58,7 @@ export function GET(request: Request) {
   const list = id && params.get('single') !== '1' ?
     (/^[\w-]{2,150}$/.test(supplied) ? supplied : radio ? 'RD'+id : '') : '';
   const nonce = request.headers.get('x-nonce') || '';
-  const { repository, support } = getProjectLinks();
+  const { repository } = getProjectLinks();
   const image = new URL(socialImagePath, siteUrl).href;
   const src = id ? 'https://www.youtube-nocookie.com/embed/' + id +
     '?autoplay=1&amp;controls=1&amp;playsinline=1&amp;enablejsapi=1&amp;origin=' +
@@ -206,8 +206,10 @@ export function GET(request: Request) {
   #bar button{font-size:18px;padding:10px 18px;margin-left:12px;border-radius:24px}
   #bar #pause,#bar [aria-pressed=true]{background:#d5fb75;color:#101408;border-color:#d5fb75}
   #bar svg{vertical-align:middle;margin-right:8px}
-  .cinema.split #watch{right:60%}
-  .cinema.split #visual{display:block!important;left:40%}
+  .cinema.split #watch{visibility:hidden;pointer-events:none}
+  .cinema.split #visual{display:block!important;left:0;top:0}
+  .cinema.split header{z-index:5}
+  .cinema.split .tools{position:absolute;bottom:0;left:0;right:0;z-index:2;background:rgba(16,17,20,.85)}
   .split #visual .row,.split #stage p,.split #wide{display:none}
   .split #stage{height:100%;display:flex;flex-direction:column}
   .split .tools{padding:8px 0;background:#101114}
@@ -225,8 +227,6 @@ export function GET(request: Request) {
     #bar .icon{width:32px;height:32px;margin:2px 4px}
     #bar #count{margin:0 6px;font-size:15px}
     #bar #effects,#bar #normal{margin:2px;padding:6px 12px}
-    .cinema.split #watch{right:0;bottom:48%}
-    .cinema.split #visual{top:52%;left:0}
   }
   .language-links{display:flex;align-items:center;margin-left:10px}
   .language-links a{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;border:1px solid transparent;border-radius:6px;margin-left:4px}
@@ -240,10 +240,9 @@ export function GET(request: Request) {
   .cinema.idle #watch{top:0}
   .cinema.idle #video{pointer-events:none}
   .cinema.idle.split #visual{top:0}
-  @media(max-width:600px){.cinema.idle.split #visual{top:52%}}
   </style></head><body>
   <div class="legacy-shell">
-  <header><a class="brand" href="/legacy?lang=${locale}"><img class="brand-icon" src="/icon.svg" width="38" height="38" alt=""/>baronize<sup>${icon('registered')}</sup></a>
+  <header><a class="brand" href="/legacy?lang=${locale}"><img class="brand-icon" src="/icon.svg#on-dark" width="38" height="38" alt=""/>baronize<sup>${icon('registered')}</sup></a>
     <span class="tag motto">SOUND. VISION. YOU.</span><span class="tag"><i class="dot"></i>TV LEGACY</span>
     <nav class="language-links" aria-label="${t('Lingua', 'Language')}">
       <a href="${languageHref('it')}" hreflang="it" lang="it" aria-label="Italiano" ${locale === 'it' ? 'aria-current="page"' : ''}>IT</a>
@@ -326,7 +325,7 @@ export function GET(request: Request) {
       ${shareLinks(siteUrl.href, locale).map(platform => render`<a href="${escapeAttribute(platform.url)}" target="_blank" rel="noopener noreferrer" aria-label="Condividi Baronize su ${platform.name}"><svg class="ui-icon" width="17" height="17" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="${socialPaths[platform.name]}"/></svg>${platform.name}</a>`).join('')}
     </nav>
     <div class="project-links"><a href="${escapeAttribute(repository)}" target="_blank" rel="noopener noreferrer">Repository pubblica ${icon('arrow')}</a>
-    ${support ? render`<a class="support-link" href="${escapeAttribute(support)}" target="_blank" rel="noopener noreferrer">${icon('coffee')} Offrimi un caffè</a>` : render`<span class="support-pending">${icon('coffee')} Offrimi un caffè · In arrivo</span>`}
+    ${render`<a class="support-link" href="/tips?tv=1&amp;lang=${locale}">${icon('coffee')} Offrimi un caffè</a>`}
     </div>
   </div></footer>
   <div id="copyStatus" class="copy-status" role="status" aria-live="polite"></div>
@@ -643,6 +642,13 @@ const client = String.raw`
     cinemaInput();
     try{transport(player.getPlayerState()===1);}catch(e){transport(playing);}
     pause.focus();
+  };
+  // With a loaded player, keep the TV switch available in visual fullscreen.
+  var artOnly=el('wide').onclick;
+  el('wide').onclick=function(){
+    if(!frame)return artOnly.call(this);
+    full.click();
+    if(expanded)setVisuals(true);
   };
   function clear(){
     viz.state(1);

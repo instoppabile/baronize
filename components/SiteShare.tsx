@@ -5,7 +5,7 @@ import { getProjectLinks, shareLinks, siteUrl } from '../lib/site';
 
 export default function SiteShare({ locale }: { locale: Locale }) {
   const t = (it: string, en: string) => locale === 'it' ? it : en;
-  const { repository, support } = getProjectLinks();
+  const { repository } = getProjectLinks();
   return <footer className="site-footer">
     <div className="site-footer-inner">
       <a className="footer-brand" href={'/' + locale}><img className="brand-icon" src="/icon.svg" width="38" height="38" alt=""/>baronize</a>
@@ -22,9 +22,7 @@ export default function SiteShare({ locale }: { locale: Locale }) {
       </nav>
       <div className="project-links">
         <a href={repository} target="_blank" rel="noopener noreferrer">{t("Repository pubblica", "Public repository")}<Icon name="arrow"/></a>
-        {support ? <a className="support-link" href={support} target="_blank" rel="noopener noreferrer">
-          <Icon name="coffee"/> {t("Offrimi un caffè", "Buy me a coffee")}
-        </a> : <span className="support-pending"><Icon name="coffee"/> {t("Offrimi un caffè · In arrivo", "Buy me a coffee · Coming soon")}</span>}
+        <a className="support-link" href={`/tips?lang=${locale}`}><Icon name="coffee"/> {t("Offrimi un caffè", "Buy me a coffee")}</a>
       </div>
     </div>
   </footer>;
