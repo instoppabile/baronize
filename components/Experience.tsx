@@ -1,4 +1,5 @@
 'use client';
+import MobileAction from './MobileAction';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import Visualizer from './Visualizer';
 import RecentEmbeds, { MyVideos } from './RecentEmbeds';
@@ -93,7 +94,7 @@ export default function Experience({csrf = '', initialTab = 'youtube'}:Experienc
   return <main><header><a className="brand" href="/"><span className="brand-icon">b.</span>baronize<span className="brand-dot">®</span></a><span className="header-note">SOUND. VISION. YOU.</span><span className="online"><i/> {tab==='iptv'?'IPTV PRIVATA':'YOUTUBE PUBBLICO'}</span></header>
 
     {tab==='iptv'?<><section className="intro"><div><p className="eyebrow">02 / PRIVATE RESTREAM</p><h1>Sintonizzati.<br/><em>Il tuo nodo privato.</em></h1></div><p className="description">Scegli dalla playlist privata. Guarda più canali in contemporanea, distribuiti dal tuo server.</p></section><IptvPlayer csrf={csrf}/></>:<>
-    <section className="visualizer-box" aria-label="Visualizer"><div className="visualizer-bar"><button className="visualizer-toggle" type="button" aria-expanded={visualOpen} aria-controls="visualizer-content" onClick={()=>setVisualOpen(open=>!open)}><span aria-hidden="true">{visualOpen?"−":"+"}</span> Visualizer</button><button className="visualizer-connect" type="button" disabled={busy} onClick={()=>capturing?stopCapture():void connectAudio()}>{busy?'Collegamento…':capturing?'Disconnetti audio':firefox?'Info audio Firefox':'Collega audio'}</button></div><div id="visualizer-content" className="visualizer-body" hidden={!visualOpen}>
+    <section className="visualizer-box" aria-label="Visualizer"><div className="visualizer-bar"><button className="visualizer-toggle" type="button" aria-expanded={visualOpen} aria-controls="visualizer-content" onClick={()=>setVisualOpen(open=>!open)}><span aria-hidden="true">{visualOpen?"−":"+"}</span> Visualizer</button><button className="visualizer-connect mobile-action" type="button" disabled={busy} onClick={()=>capturing?stopCapture():void connectAudio()}><MobileAction icon={busy ? 'pending' : capturing ? 'mute' : firefox ? 'info' : 'audio'}>{busy?'Collegamento…':capturing?'Disconnetti audio':firefox?'Info audio Firefox':'Collega audio'}</MobileAction></button></div><div id="visualizer-content" className="visualizer-body" hidden={!visualOpen}>
     <Visualizer open={visualOpen} capture={capture} status={audioStatus} playing={youtubePlaying}>
     </Visualizer>
     </div></section>

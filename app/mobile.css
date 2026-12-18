@@ -1,0 +1,54 @@
+.mobile-action-icon {
+  display: none;
+}
+
+.link-form button .mobile-action-label {
+  margin-left: 0;
+}
+
+@media (max-width: 650px) {
+  input, select, textarea {
+    font-size: 16px !important;
+  }
+
+  button.mobile-action,
+  .input-panel .link-form button.mobile-action[type=submit],
+  .input-panel .link-form button.clear-link {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
+
+  .mobile-action-icon {
+    display: block;
+  }
+
+  .mobile-action .mobile-action-label,
+  .link-form button.mobile-action .mobile-action-label {
+    display: block;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .input-panel .link-form {
+    gap: 4px;
+  }
+
+  .advanced-search .search-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .song-search li > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}

@@ -1,4 +1,5 @@
 'use client';
+import MobileAction from './MobileAction';
 import { useEffect, useState } from 'react';
 import { youtubeSource, type YouTubeSource } from '../lib/youtube.ts';
 import type { EmbedHistory } from '../lib/youtube-history.ts';
@@ -79,9 +80,9 @@ function VideoShelf({ id, title, description, emptyTitle, data, pageSize, busy =
       const source=youtubeSource(entry.link);if(!source)return null;
       return <li key={entry.link+entry.addedAt}>
         <iframe loading="lazy" src={'https://www.youtube-nocookie.com/embed/'+source.videoId+'?autoplay=0&playsinline=1'+(source.playlistId?'&list='+encodeURIComponent(source.playlistId)+'&listType=playlist':'')} title={title+' - video '+((data.page-1)*pageSize+index+1)} allow="encrypted-media; picture-in-picture; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin"/>
-        <div className="recent-card-bottom"><time dateTime={entry.addedAt}>{new Date(entry.addedAt).toLocaleString('it-IT')}</time><button type="button" onClick={()=>onSelect(source)}>Riapri nel player <span aria-hidden="true">↗</span></button></div>
+        <div className="recent-card-bottom"><time dateTime={entry.addedAt}>{new Date(entry.addedAt).toLocaleString('it-IT')}</time><button className="mobile-action" type="button" onClick={()=>onSelect(source)}><MobileAction icon="play">Riapri nel player</MobileAction></button></div>
       </li>;
     })}</ol> : !busy && !error && <div className="recent-empty"><div><h3>{emptyTitle}</h3><p>Aggiungi un video da link o dalla ricerca.</p></div></div>}
-    {data.pages > 1 && <div className="recent-pagination" role="navigation" aria-labelledby={id}><button type="button" disabled={busy || data.page<=1} onClick={()=>onPageChange(data.page-1)}>Precedente</button><span role="status">Pagina {data.page} di {data.pages}</span><button type="button" disabled={busy || data.page>=data.pages} onClick={()=>onPageChange(data.page+1)}>Successiva</button></div>}
+    {data.pages > 1 && <div className="recent-pagination" role="navigation" aria-labelledby={id}><button className="mobile-action" type="button" disabled={busy || data.page<=1} onClick={()=>onPageChange(data.page-1)}><MobileAction icon="previous">Precedente</MobileAction></button><span role="status">Pagina {data.page} di {data.pages}</span><button className="mobile-action" type="button" disabled={busy || data.page>=data.pages} onClick={()=>onPageChange(data.page+1)}><MobileAction icon="next">Successiva</MobileAction></button></div>}
   </section>;
 }

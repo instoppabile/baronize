@@ -56,7 +56,7 @@ Le quote canali HLS scadono dopo 45 secondi senza richieste. Chiudendo normalmen
 
 Esempio per Docker Compose su Linux, **un solo processo e una sola replica**. Le sessioni in RAM non sono condivise tra worker o VPS; non usare PM2 cluster, repliche o hosting serverless con questo modello.
 
-1. Configura `.env`, impostando `APP_ORIGIN=https://tuo-dominio.example` senza slash finale, e il segreto admin.
+1. Configura `.env`, impostando `APP_ORIGIN=https://tuo-dominio.example` senza slash finale, e il segreto admin. Imposta `BUY_ME_A_COFFEE_URL` con l'URL HTTPS del profilo per attivare il pulsante «Offrimi un caffè» nel footer.
 2. Installa certificati validi in `deploy/tls/fullchain.pem` e `deploy/tls/privkey.pem`. Il processo Nginx usa UID/GID 101: rendi directory e chiave leggibili da quel gruppo, senza renderle pubbliche (ad esempio directory 750 e chiave 640). Le chiavi TLS non entrano nell'immagine Docker.
 3. Esegui `docker compose up --build -d`.
 4. Esporre solo la porta HTTPS 443. La porta Next.js rimane nella rete interna del compose.

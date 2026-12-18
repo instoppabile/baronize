@@ -1,4 +1,5 @@
 'use client';
+import MobileAction from './MobileAction';
 import { useEffect, useRef, useState } from 'react';
 import { continuePlaylist, youtubeEmbed, type YouTubeSource } from '../lib/youtube.ts';
 import { loadYouTubeAPI, type YTPlayer } from '../lib/youtube-player.ts';
@@ -115,10 +116,10 @@ export default function YouTubeRadioPlayer({ source, onPlaybackChange }: { sourc
       {cinema && cinemaIdle && <div className="radio-cinema-wake" aria-hidden="true"/>}
       <div className="radio-toolbar" hidden={cinema && cinemaIdle}>
         <div className="radio-controls">
-          <button type="button" disabled={!ready || single} onClick={() => player.current?.previousVideo()}>Precedente</button>
-          <button type="button" disabled={!ready || single} onClick={() => player.current?.nextVideo()}>Successivo</button>
+          <button className="mobile-action" type="button" disabled={!ready || single} onClick={() => player.current?.previousVideo()}><MobileAction icon="previous">Precedente</MobileAction></button>
+          <button className="mobile-action" type="button" disabled={!ready || single} onClick={() => player.current?.nextVideo()}><MobileAction icon="next">Successivo</MobileAction></button>
           <button type="button" onClick={() => setSingle(value => !value)}>{single ? 'Riprova Mix' : 'Solo questo video'}</button>
-          <button type="button" className="radio-cinema-toggle" onClick={toggleCinema}>{cinema ? 'Torna alla pagina' : 'Modalità cinema'}</button>
+          <button type="button" className="radio-cinema-toggle mobile-action" onClick={toggleCinema}><MobileAction icon={cinema ? 'exitCinema' : 'cinema'}>{cinema ? 'Torna alla pagina' : 'Modalità cinema'}</MobileAction></button>
         </div>
         <p className="radio-status" role="status">{message}</p>
         {cinemaError && <p className="radio-status" role="alert">{cinemaError}</p>}

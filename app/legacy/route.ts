@@ -1,4 +1,8 @@
 import { visualScript } from './visual.ts';
+import { copyIconPath, escapeAttribute, getProjectLinks, shareLinks, siteDescription, siteTitle, siteUrl, socialImageAlt, socialImagePath } from '../../lib/site.ts';
+
+const copyIcon = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${copyIconPath}"/></svg>`;
+const copiedIcon = copyIcon.replace(copyIconPath, 'm5 12 4 4L19 6');
 const sample = 'DlhWPVJNAOo';
 function videoId(value: string) {
   if (!value) return sample;
@@ -34,13 +38,33 @@ export function GET(request: Request) {
   const list = id && params.get('single') !== '1' ?
     (/^[\w-]{2,150}$/.test(supplied) ? supplied : radio ? 'RD'+id : '') : '';
   const nonce = request.headers.get('x-nonce') || '';
+  const { repository, support } = getProjectLinks();
+  const image = new URL(socialImagePath, siteUrl).href;
   const src = id ? 'https://www.youtube-nocookie.com/embed/' + id +
     '?autoplay=1&amp;controls=1&amp;playsinline=1&amp;enablejsapi=1&amp;origin=' +
     encodeURIComponent(new URL(request.url).origin) +
     (list ? '&amp;list='+list+'&amp;listType=playlist&amp;start_radio='+(radio?'1':'0') : '') : '';
   return new Response(`<!doctype html><html lang="it"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Baronize · TV</title><style>
+  <title>Baronize TV | Visualizer musicale per YouTube</title>
+  <meta name="description" content="Cerca e ascolta musica da YouTube con il visualizer Baronize su Smart TV e browser meno recenti.">
+  <link rel="canonical" href="${siteUrl.href}">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="it_IT">
+  <meta property="og:site_name" content="Baronize">
+  <meta property="og:title" content="${siteTitle}">
+  <meta property="og:description" content="${siteDescription}">
+  <meta property="og:url" content="${siteUrl.href}">
+  <meta property="og:image" content="${image}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="${socialImageAlt}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="${siteTitle}">
+  <meta name="twitter:description" content="${siteDescription}">
+  <meta name="twitter:image" content="${image}">
+  <meta name="twitter:image:alt" content="${socialImageAlt}">
+  <style>
   *{box-sizing:border-box}
   body{margin:0 auto;width:90%;max-width:1700px;background:#0d0e10;color:#f3f2ee;font:19px/1.4 'DM Sans',Arial,sans-serif}
   [hidden]{display:none!important}
@@ -115,6 +139,16 @@ export function GET(request: Request) {
   .card span,.card small{display:block;overflow:hidden;text-overflow:ellipsis}
   .card span{white-space:normal;overflow-wrap:break-word}
   .card small{white-space:nowrap}
+  .search-card{position:relative;display:inline-block;width:23.4%;margin:.8%;vertical-align:top}
+  .search-card .card{width:100%;margin:0;padding-bottom:58px}
+  .copy-link{display:inline-flex;align-items:center;justify-content:center;flex:none;width:44px;height:44px;padding:0!important;margin-right:6px;background:#20251a;color:#d5fb75}
+  .search-card .copy-link{position:absolute;bottom:7px;right:7px;margin:0}
+  .copy-status{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+  .site-footer,.site-footer nav{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start}
+  .site-footer nav b,.site-footer a,.site-footer .support-pending{margin:0 12px 4px 0}
+  .site-footer a{display:inline-flex;align-items:center;min-height:44px;color:#d5fb75}
+  .site-footer .support-pending{display:inline}
+  @media(max-width:1050px){.search-card{width:48.4%}}
   small{color:#b7b9bf;margin-top:5px;font-weight:400}
   .card:focus,.card:hover:not(:disabled){border-color:#d5fb75;background:#252b1c;color:white}
   nav{text-align:center;margin:24px 0}nav button{margin:6px}#page{margin:0 10px}
@@ -205,7 +239,8 @@ export function GET(request: Request) {
   </section>
   <form id="link" method="get" action="/legacy">
     <h2><label for="v"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M13 21l-2 2a6 6 0 01-8-8l6-6a6 6 0 018 0M19 11l2-2a6 6 0 018 8l-6 6a6 6 0 01-8 0M11 21l10-10"/></svg>Link YouTube</label></h2>
-    <div class="row"><input id="v" name="v" maxlength="2048" placeholder="Link o ID del video">
+    <div class="row"><input id="v" name="v" maxlength="2048" placeholder="Link o ID del video" value="${escapeAttribute(value)}">
+    <button id="copyInput" class="copy-link" type="button" aria-label="Copia link YouTube" title="Copia link YouTube" hidden>${copyIcon}</button>
     <button type="submit">Guarda</button></div>
     <p id="invalid" role="alert" ${id===''?'':'hidden'}>Link non valido. Inserisci un video YouTube.</p>
   </form>
@@ -236,6 +271,14 @@ export function GET(request: Request) {
     <button id="refresh">Aggiorna</button></nav></section>
   </div>
   <footer><b>baronize®</b><span>Fatto per ascoltare. Disegnato per perderti.</span><strong class="end">VOLUME UP. WORLD OFF. <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><path d="M1 13L13 1M2 1H13V12" stroke="#d5fb75" stroke-width="2" fill="none"/></svg></strong></footer>
+  <footer class="site-footer">
+    <nav aria-label="Condividi Baronize"><b>Condividi Baronize</b>
+      ${shareLinks(siteUrl.href).map(platform => `<a href="${escapeAttribute(platform.url)}" target="_blank" rel="noopener noreferrer" aria-label="Condividi Baronize su ${platform.name}">${platform.name}</a>`).join('')}
+    </nav>
+    <a href="${escapeAttribute(repository)}" target="_blank" rel="noopener noreferrer">Repository pubblica</a>
+    ${support ? `<a href="${escapeAttribute(support)}" target="_blank" rel="noopener noreferrer">☕ Offrimi un caffè</a>` : '<span class="support-pending">☕ Offrimi un caffè · In arrivo</span>'}
+  </footer>
+  <div id="copyStatus" class="copy-status" role="status" aria-live="polite"></div>
   ${/^[A-Za-z0-9+/]{22}==$/.test(nonce) ? `<script nonce="${nonce}">${client}</script>` : ''}
   </body></html>`, {headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store',
     'Referrer-Policy':'strict-origin-when-cross-origin','X-Content-Type-Options':'nosniff'}});
@@ -245,6 +288,30 @@ export function GET(request: Request) {
 const client = String.raw`
 (function(){
   function el(id){return document.getElementById(id);}
+  function copyLink(value,button){
+    if(!value)return;
+    el('copyStatus').textContent='';
+    function done(){
+      button.innerHTML=${JSON.stringify(copiedIcon)};
+      el('copyStatus').textContent='Link copiato';
+      clearTimeout(button.copyTimer);
+      button.copyTimer=setTimeout(function(){button.innerHTML=${JSON.stringify(copyIcon)};},1800);
+    }
+    function fallback(){
+      var field=document.createElement('textarea'),copied=false;
+      field.value=value;field.className='copy-status';
+      field.setAttribute('readonly','');
+      document.body.appendChild(field);
+      try{field.select();copied=document.execCommand('copy');}catch(e){}
+      document.body.removeChild(field);
+      button.focus();
+      if(copied)done();
+      else window.prompt('Copia il link YouTube',value);
+    }
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(value).then(done,fallback);
+    }else fallback();
+  }
   ${visualScript}
   var viz=createVisual();
   function parse(value){
@@ -554,6 +621,15 @@ const client = String.raw`
       if(!error)recent(1);
     });
   }
+  var copyInput=el('copyInput'),linkInput=el('v');
+  function syncCopyInput(){copyInput.hidden=!linkInput.value.trim();}
+  linkInput.addEventListener('input',syncCopyInput);
+  syncCopyInput();
+  copyInput.onclick=function(){
+    var value=linkInput.value.trim();
+    if(/^[A-Za-z0-9_-]{11}$/.test(value))value='https://www.youtube.com/watch?v='+value;
+    copyLink(value,copyInput);
+  };
   el('link').onsubmit=function(e){
     var value=el('v').value.trim(), id=value?parse(value):'${sample}';
     if(!id)return;
@@ -596,7 +672,16 @@ const client = String.raw`
     }
     sub.textContent=item.channel||new Date(item.addedAt).toLocaleString('it-IT');
     button.appendChild(img);button.appendChild(title);button.appendChild(sub);
-    button.onclick=function(){watch(id,item.link,false,fromSearch);};box.appendChild(button);
+    button.onclick=function(){watch(id,item.link,false,fromSearch);};
+    if(fromSearch){
+      var row=document.createElement('div'),copy=document.createElement('button');
+      row.className='search-card';
+      copy.type='button';copy.className='copy-link';copy.innerHTML=${JSON.stringify(copyIcon)};
+      copy.title='Copia link YouTube';
+      copy.setAttribute('aria-label','Copia link di '+title.textContent);
+      copy.onclick=function(){copyLink('https://www.youtube.com/watch?v='+id,copy);};
+      row.appendChild(button);row.appendChild(copy);box.appendChild(row);
+    }else box.appendChild(button);
   }
   function renderCards(box,items,message,fromSearch){
     var missing=Object.create(null);
@@ -633,7 +718,8 @@ const client = String.raw`
       el('find').disabled=false;
       if(error){box.textContent=error;return;}
       renderCards(box,data.results,'Nessun risultato.',true);
-      if(box.firstElementChild)box.firstElementChild.focus();
+      var first=box.querySelector('.card');
+      if(first)first.focus();
     });
   };
   el('prev').onclick=function(){recent(current-1);};

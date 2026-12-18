@@ -1,8 +1,10 @@
+import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { auth } from '../../lib/http.ts';
 import Experience from '../../components/Experience';
 import AccountNav from '../../components/AccountNav';
 
+export const metadata: Metadata = { title: 'Area riservata', robots: { index: false, follow: false } };
 export const dynamic = 'force-dynamic';
 
 export default async function IptvPage() {
