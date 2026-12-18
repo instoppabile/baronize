@@ -14,6 +14,15 @@ Richiede Node.js 24 LTS e npm.
 
 Non pubblicare il server di sviluppo. Per la produzione usa HTTPS e la configurazione container qui sotto. Non inserire mai le credenziali in variabili `NEXT_PUBLIC_*`.
 
+## Attivare Google Analytics 4
+
+1. In Google Analytics apri **Amministrazione → Stream di dati**. Crea uno stream **Web** per `https://baronize.pages.dev` e copia il suo ID di misurazione `G-…`.
+2. Nello stream disattiva **Misurazione avanzata** se vuoi limitare i dati alle visualizzazioni di pagina registrate da Baronize.
+3. Imposta `GA_MEASUREMENT_ID=G-…` in `.env` per l'avvio locale o Docker. Riavvia Next.js oppure ricrea il container. Su Cloudflare aggiungi `GA_MEASUREMENT_ID` come variabile di testo nel runtime del Worker o di Pages, in **Impostazioni → Variabili e segreti**, nell'ambiente di produzione. Pubblica la nuova versione.
+4. Apri la home in una finestra privata, accetta le statistiche e controlla **Rapporti → In tempo reale**. Ripeti su `/legacy` per verificare anche la vista TV.
+
+Il tag si carica dopo l'accettazione. Il visitatore può cambiare scelta da **Preferenze statistiche** in fondo alla pagina. Sono incluse le viste pubbliche `/it`, `/en` e `/legacy`, senza parametri nell'indirizzo della pagina registrata. Per disattivare l'integrazione, lascia vuota o rimuovi la variabile.
+
 ## Account, riavvio e recupero
 
 - `MAX_USERS=10` è il limite totale **admin incluso**: inizialmente fino a 9 utenti ordinari. Il limite viene applicato dal backend, anche a richieste dirette alle API. Riavvia per applicare un nuovo valore. Prima di abbassarlo rimuovi gli account in eccesso: un elenco già superiore al limite causa un avvio chiuso agli accessi.

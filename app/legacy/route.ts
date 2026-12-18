@@ -1,5 +1,6 @@
 import { browserLocale, isLocale, type Locale } from '../../lib/locale.ts';
 import { legacyMarkup, legacyScript } from './locale.ts';
+import { analyticsId, analyticsMarkup } from '../../lib/analytics.ts';
 import { visualScript } from './visual.ts';
 import { copyIconPath, escapeAttribute, getProjectLinks, shareLinks, siteDescription, siteTitle, siteUrl, socialImageAlt, socialImagePath } from '../../lib/site.ts';
 
@@ -86,7 +87,7 @@ export function GET(request: Request) {
   .cinema .legacy-shell{width:100%;max-width:none}
   [hidden]{display:none!important}
   header,footer,.row,.steps{display:flex;align-items:center;justify-content:space-between}
-  header{height:88px;border-bottom:1px solid #303135}
+  header{height:50px;border-bottom:1px solid #303135}
   a{text-decoration:none;color:inherit}
   .brand,h1,h2,h3{font-family:'Space Grotesk',Arial,sans-serif;letter-spacing:-1px;margin:0}
   .brand{font-weight:bold;font-size:30px;letter-spacing:-1.6px}
@@ -161,16 +162,18 @@ export function GET(request: Request) {
   .copy-link{display:inline-flex;align-items:center;justify-content:center;flex:none;width:44px;height:44px;padding:0!important;margin-right:6px;background:#20251a;color:#d5fb75}
   .search-card .copy-link{position:absolute;bottom:7px;right:7px;margin:0}
   .copy-status{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
-  .site-footer{display:block;width:100%;margin:36px 0 0;padding:0;background:#d5fb75;color:#14190e;letter-spacing:0;font:14px/1.4 Arial,sans-serif}
+  .site-footer{display:block;width:100%;margin:36px 0 0;padding:0;background:#d5fb75 repeating-radial-gradient(circle at 100% 110%,transparent 0,transparent 5px,rgba(20,25,14,.12) 6px,rgba(20,25,14,.12) 7px,transparent 8px,transparent 10px) right bottom/18% 100% no-repeat;color:#14190e;letter-spacing:0;font:14px/1.4 Arial,sans-serif}
   .site-footer-inner{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;width:90%;max-width:1700px;margin:auto;padding:28px 0}
   .site-footer nav,.site-footer .project-links{margin-bottom:10px}
-  .site-footer nav b{display:block;margin:0 0 6px}
+  .site-footer nav b{display:block;margin:0 0 10px;color:inherit;font:bold 12px Arial;letter-spacing:2px;text-transform:uppercase}
   .site-footer a{display:inline-flex;align-items:center;min-height:44px;margin:0 6px 6px 0;color:inherit}
   .site-footer a:hover{text-decoration:underline}
   .site-footer a:focus{outline:2px solid #14190e;outline-offset:3px}
-  .site-footer .footer-brand{font:bold 26px/1 Arial,sans-serif;letter-spacing:-1px;margin-right:24px}
+  .site-footer .footer-brand{font:bold 34px/1 Arial,sans-serif;letter-spacing:-1px;margin-right:24px}
   .site-footer .footer-brand span{display:inline-block;background:#14190e;color:#d5fb75;width:38px;line-height:38px;text-align:center;border-radius:9px;margin-right:8px;font-size:20px}
-  .site-footer nav a,.site-footer .support-link{border:1px solid #687934;border-radius:7px;padding:0 9px}
+  .site-footer nav a,.site-footer .support-link{border:1px solid #687934;border-radius:24px;padding:0 13px;background:#d5fb75}
+  .site-footer .support-link,.site-footer nav a:focus,.site-footer nav a:hover{background:#14190e;color:#d5fb75;text-decoration:none}
+  .site-footer .footer-brand span{border-radius:50%;transform:rotate(-12deg)}
   .site-footer .support-pending{display:inline-block;padding:8px 0}
   @media(max-width:700px){.site-footer-inner{display:block}.site-footer nav{margin-top:12px}}
   @media(max-width:1050px){.search-card{width:48.4%}}
@@ -182,7 +185,7 @@ export function GET(request: Request) {
   footer span{letter-spacing:0;font:18px Arial,sans-serif}
   @media(min-width:1600px){body{font-size:23px}.steps p{font-size:22px}.label,.tag{font-size:16px}h1{font-size:80px}h2{font-size:35px}h3,form h2{font-size:28px}}
   @media(max-width:1050px){form{width:100%;padding:17px}#search{float:none}.card{width:48.4%}.steps{display:block}.steps article{width:100%;margin-bottom:10px}footer span{display:none}}
-  @media(max-width:700px){.hero svg,.motto,.end{display:none}header{height:72px}.brand{font-size:23px}.tag,.label{font-size:11px}h1{font-size:9vw}.hero{padding:26px 0}body{font-size:16px}h2{font-size:24px}.row button,input{padding:13px 10px}.card{padding:7px}.card small{font-size:12px}iframe{height:40vh;min-height:200px}}
+  @media(max-width:700px){.hero svg,.motto,.end{display:none}header{height:50px}.brand{font-size:23px}.tag,.label{font-size:11px}h1{font-size:9vw}.hero{padding:26px 0}body{font-size:16px}h2{font-size:24px}.row button,input{padding:13px 10px}.card{padding:7px}.card small{font-size:12px}iframe{height:40vh;min-height:200px}}
   body.cinema{background:black;width:100%;max-width:none;overflow:hidden}
   .cinema header{position:fixed;top:0;left:0;right:0;height:80px;padding:0 3%;background:#0d0e10}
   .cinema header .tag,.cinema #queue,.cinema #status,.cinema #play,.cinema form,.cinema #extra,.cinema footer,.cinema #visual{display:none!important}
@@ -219,8 +222,9 @@ export function GET(request: Request) {
   }
   .language-links{display:flex;align-items:center;margin-left:10px}
   .language-links a{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;border:1px solid transparent;border-radius:6px;margin-left:4px}
-  .language-links a[aria-current="page"]{border-color:#485338;color:#d5fb75}
+
   .language-links a:focus{outline:2px solid #d5fb75}
+  .language-links a[aria-current="page"]{background:#d5fb75;color:#14190e}
   .cinema .language-links{display:none}
   @media(max-width:700px){header>.tag{display:none}}
   .cinema.idle,.cinema.idle *{cursor:none!important}
@@ -319,6 +323,7 @@ export function GET(request: Request) {
   </div></footer>
   <div id="copyStatus" class="copy-status" role="status" aria-live="polite"></div>
   ${/^[A-Za-z0-9+/]{22}==$/.test(nonce) ? `<script nonce="${nonce}">${legacyScript(locale, client)}</script>` : ''}
+  ${analyticsMarkup(analyticsId(), nonce, locale, '/legacy')}
   </body></html>`, {headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store',
     'Referrer-Policy':'strict-origin-when-cross-origin','X-Content-Type-Options':'nosniff','Content-Language':locale,'Vary':'Accept-Language'}});
 }

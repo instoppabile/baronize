@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { isLocale } from './lib/locale';
+import { analyticsId, analyticsOrigins, analyticsPage } from './lib/analytics';
 export function proxy(request:NextRequest){
   const ua = request.headers.get('user-agent') || '';
   const pathname = request.nextUrl.pathname;
@@ -19,9 +20,13 @@ export function proxy(request:NextRequest){
   }
   const nonce=randomBytes(16).toString('base64');
   const legacy = request.nextUrl.pathname === '/legacy';
-  const policy=["default-src 'self'",`script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${process.env.NODE_ENV==='development'?" 'unsafe-eval'":''}`,"style-src 'self' 'unsafe-inline'",legacy ? "img-src 'self' data: https://i.ytimg.com" : "img-src 'self' data:","font-src 'self'","connect-src 'self'"+(process.env.NODE_ENV==='development'?' ws:':''),"media-src 'self' blob:","worker-src 'self' blob:","frame-src https://www.youtube-nocookie.com" ,"frame-ancestors 'none'","object-src 'none'","base-uri 'self'","form-action 'self'" ].join('; ');
+  const analytics = Boolean(analyticsId() && analyticsPage(pathname));
+  const analyticsSources = analytics ? analyticsOrigins : '';
+  const policy=["default-src 'self'",`script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${process.env.NODE_ENV==='development'?" 'unsafe-eval'":''}${analytics?' https://www.googletagmanager.com':''}`,"style-src 'self' 'unsafe-inline'",(legacy ? "img-src 'self' data: https://i.ytimg.com" : "img-src 'self' data:")+analyticsSources,"font-src 'self'","connect-src 'self'"+analyticsSources+(process.env.NODE_ENV==='development'?' ws:':''),"media-src 'self' blob:","worker-src 'self' blob:","frame-src https://www.youtube-nocookie.com" ,"frame-ancestors 'none'","object-src 'none'","base-uri 'self'","form-action 'self'" ].join('; ');
   const headers=new Headers(request.headers);headers.set('x-nonce',nonce);headers.set('Content-Security-Policy',policy);
   headers.set('x-baronize-locale', isLocale(locale) ? locale : 'it');
+  headers.delete('x-baronize-analytics-path');
+  if (analytics) headers.set('x-baronize-analytics-path', pathname);
   const response=NextResponse.next({request:{headers}});response.headers.set('Content-Security-Policy',policy);response.headers.set('Cache-Control','private, no-store, max-age=0');return response;
 }
 export const config={matcher:['/((?!api/|_next/static|_next/image|favicon.ico).*)']};
