@@ -8,18 +8,21 @@ export default {
       {
         source: '/:path*',
         headers: [
-          { key: 'X-Frame-Options', value: 'DENY' },
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Permissions-Policy', value: 'camera=(), microphone=(self), geolocation=(), display-capture=(self)' },
           { key: 'Cache-Control', value: 'private, no-store, max-age=0' }
         ]
       },
       {
-        source: '/((?!legacy/?$).*)',
+        source: '/((?!tizen-player/?$).*)',
+        headers: [{ key: 'X-Frame-Options', value: 'DENY' }]
+      },
+      {
+        source: '/((?!(?:legacy|tizen-player)/?$).*)',
         headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }]
       },
       {
-        source: '/legacy',
+        source: '/:player(legacy|tizen-player)',
         headers: [{ key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' }]
       }
     ];
