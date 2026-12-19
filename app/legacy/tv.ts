@@ -317,7 +317,8 @@ export const remote = String.raw`
     queueState();
     if(trackIndex>=0&&songs[trackIndex+direction]){
       preview=null;clearTimeout(commitTimer);
-      if(direction<0)player.previousVideo();else player.nextVideo();
+      if(queued)startRelated(trackIndex+direction);
+      else if(direction<0)player.previousVideo();else player.nextVideo();
     }else moveTime(direction*10);
   }
   toggle.onclick=togglePlayback;
@@ -434,7 +435,7 @@ export const remote = String.raw`
       b.appendChild(img);b.appendChild(label);box.appendChild(b);
       b.onclick=function(){
         if(box.id==='songs'){
-          try{waiting(true);player.playVideoAt(offset+index);}catch(e){waiting(false);}
+          try{waiting(true);if(queued)startRelated(offset+index);else player.playVideoAt(offset+index);}catch(e){waiting(false);}
           hideTracks();
         }else watch(id,item.link,false,true);
       };
@@ -451,6 +452,7 @@ export const remote = String.raw`
     });
   }
   function resetPlayer(){
+    if(typeof stopRadio==='function')stopRadio();
     preview=null;conceal();waiting(false);transport(false);
     visualsOn=false;clearTimeout(advance);clearTimeout(probe);
     frame=null;ready=pendingPlay=false;viz.state(1);
@@ -675,6 +677,18 @@ export const remote = String.raw`
     }
 
     if(!keys.hidden){navigate(Array.prototype.map.call(keys.children,buttons),b,k);return;}
+    if(tizenParent&&frame&&panelOpen&&section===0){
+      var results=el('results'),firstResult=results.firstElementChild;
+      if(k===39&&(!firstResult||b===firstResult)){
+        // Holding Right to open search must not immediately close it again.
+        if(!e.repeat)dismissPanel();
+        return;
+      }
+      if(k===37&&b===firstResult){
+        focus(results.lastElementChild);
+        return;
+      }
+    }
     if(b===el('myVideos')){show(0);return;}
     if(!panelOpen&&b===q){
       if(k===38){setVisuals(true);return;}

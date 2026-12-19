@@ -39,3 +39,78 @@ test('TV falls back to ambient on stale time, resyncs and respects pause',()=>{
   viz.state(state);
   assert.equal(sample()?.running,false);
 });
+
+for(const scenario of ['missing','throw','callback','stalled','black','healthy','limited','tizen','skip']){
+  test('TV visual recovery: '+scenario,()=>{
+    const tasks=new Map<number,{fn:()=>void,delay:number}>();
+    let serial=0,starts=0,painted=0,label='',heartbeat=()=>{};
+    function step(delay:number){
+      const task=[...tasks].find(([,v])=>v.delay===delay);
+      assert.ok(task);
+      tasks.delete(task[0]);task[1].fn();
+    }
+    const gradient=()=>({addColorStop(){}});
+    const context=new Proxy({
+      createLinearGradient:gradient,createRadialGradient:gradient,
+      fillRect(){painted++},
+      getImageData(){return {data:[0,0,0,255,scenario==='black'?0:200,0,0,255]}}
+    },{get(target,key){return Reflect.get(target,key)??(()=>{});}});
+    const canvas={
+      getContext:()=>context,cloneNode:()=>({...canvas}),parentNode:{replaceChild(){}},
+      setAttribute(_:string,value:string){label=value}
+    };
+    const nodes:Record<string,any>={
+      art:canvas,stage:{hidden:true,contains:()=>false},visual:{scrollIntoView(){}},
+      visualToggle:{setAttribute(){}},scenePicker:{focus(){},appendChild(){}}
+    };
+    const profiles:boolean[]=[];
+    const viz=runInNewContext(visualScript+';createVisual()',{
+      el:(id:string)=>nodes[id]??={},
+      setTimeout(fn:()=>void,delay:number){tasks.set(++serial,{fn,delay});return serial;},
+      clearTimeout(id:number){tasks.delete(id)},
+      document:{addEventListener(){},createElement:()=>({...canvas}),
+        head:{appendChild(script:{onload():void}){script.onload()}}},
+      window:{navigator:{userAgent:scenario==='tizen'?'SMART-TV Tizen 4.0':''},BaronVisuals:scenario==='missing'?null:{
+        scenes:scenario==='skip'?['Broken','Modern','Other']:['Modern'],animate(...args:any[]){
+          starts++;
+          profiles.push(args[9]);
+          if(scenario==='limited'&&!args[9]||scenario==='skip'&&args[1]===0)throw Error('heavy');
+          if(scenario==='throw')throw Error('unsupported');
+          if(scenario==='callback')args[5]();
+          heartbeat=args[7];
+          return {destroy(){}};
+        }
+      }}
+    });
+    nodes.visualToggle.onclick();
+    if(scenario==='stalled'){step(2000);step(2000);}
+    if(scenario==='black'){heartbeat();step(2000);heartbeat();step(2000);}
+    if(['black','healthy','tizen','limited','skip'].includes(scenario)){
+      for(let j=0;j<2;j++){heartbeat();step(2000);}
+    }
+    if(['healthy','limited','tizen','skip'].includes(scenario)){
+      assert.deepEqual(profiles,scenario==='healthy'?[false]:scenario==='tizen'?[true]:scenario==='skip'?[false,true,true]:[false,true]);
+      if(scenario==='skip'){
+        nodes.scenePrev.onclick();
+        assert.match(label,/Other/);
+        nodes.sceneNext.onclick();
+      }
+      assert.match(label,/Modern/);
+      assert.equal(painted,0);
+      viz.video(true);
+      assert.ok(![...tasks.values()].some(t=>t.delay===2000));
+      return;
+    }
+    assert.ok(painted>0);
+    for(const name of ['EQ','Spectral','Warp','Time Traveler','Spiral','Silk','Halo','Outrun','Orrery','Cathedral']){
+      assert.equal(label,name+' - Ambient');
+      assert.equal(nodes.visualFailure.hidden,true);
+      nodes.sceneNext.onclick();
+    }
+    assert.equal(label,'EQ - Ambient');
+    nodes.scenePrev.onclick();
+    assert.equal(label,'Cathedral - Ambient');
+    viz.video(true);viz.video(false);
+    assert.equal(starts,scenario==='missing'?0:2);
+  });
+}

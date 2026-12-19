@@ -1,5 +1,14 @@
 export type YouTubeSource = { videoId: string; playlistId: string | null; watchUrl: string; experimentalRadio: boolean };
 
+// Also embedded in the ES5 TV player. History links already contain list=RD…
+// and therefore don't necessarily set experimentalRadio.
+export const radioFallback = { prefix: 'RD', settleMs: 2500, startMs: 8000, requestMs: 6000 };
+
+export function isRadio(source: YouTubeSource) {
+  return !!source.playlistId?.startsWith(radioFallback.prefix) &&
+    new URL(source.watchUrl).searchParams.get('start_radio') === '1';
+}
+
 export function youtubeSource(raw: string): YouTubeSource | null {
   try {
     const url = new URL(raw);

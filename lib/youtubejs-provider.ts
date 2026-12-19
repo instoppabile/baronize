@@ -9,14 +9,23 @@ export function youtubeOptions(filters: SearchFilters) {
   };
 }
 
+let client: Promise<import('youtubei.js').Innertube> | undefined;
+function youtubeClient() {
+  return client ??= import('youtubei.js').then(({ Innertube }) => Innertube.create({
+    lang: 'it', location: 'IT', retrieve_player: false, enable_session_cache: false,
+    fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(10000) }),
+  })).catch(error => { client = undefined; throw error; });
+}
+
+export async function watchNext(videoId: string) {
+  const youtube = await youtubeClient();
+  const info = await youtube.getInfo(videoId);
+  return info.watch_next_feed ?? [];
+}
+
 export function createYouTubeProvider() {
-  let client: Promise<import('youtubei.js').Innertube> | undefined;
   return async (query: string, filters: SearchFilters): Promise<unknown> => {
-    client ??= import('youtubei.js').then(({ Innertube }) => Innertube.create({
-      lang: 'it', location: 'IT', retrieve_player: false, enable_session_cache: false,
-      fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(10000) }),
-    })).catch(error => { client = undefined; throw error; });
-    const youtube = await client;
+    const youtube = await youtubeClient();
     const feed = await youtube.search(filters.musicOnly ? `${query} music` : query, youtubeOptions(filters));
     const { YTNodes } = await import('youtubei.js');
     return { items: feed.videos.map(video => {

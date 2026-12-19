@@ -4,6 +4,7 @@ import { legacyMarkup, legacyScript } from './locale.ts';
 import { analyticsId, analyticsMarkup } from '../../lib/analytics.ts';
 import { tvStyle, remote, tizenBridge } from './tv.ts';
 import { visualScript } from './visual.ts';
+import { radioFallback } from '../../lib/youtube.ts';
 import { copyIconPath, escapeAttribute, siteDescription, siteTitle, siteUrl, socialImageAlt, socialImagePath } from '../../lib/site.ts';
 
 const copyIcon = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${copyIconPath}"/></svg>`;
@@ -217,10 +218,13 @@ const client = (tizen: boolean) => String.raw`
     }
     return /^[\w-]{11}$/.test(id)?id:'';
   }
+  // The simulator replaces XMLHttpRequest after the iframe loads. Keep the
+  // web frame's constructor for later YouTube requests, just like the Home feed.
+  var TizenXHR=${tizen ? 'XMLHttpRequest' : 'null'};
   function request(path,data,done){
-    var x=new XMLHttpRequest();
+    var x=new (TizenXHR||XMLHttpRequest)();
     x.open(data?'POST':'GET','/api/youtube/'+path,true);
-    x.timeout=20000;
+    x.timeout=path==='related'?radioConfig.requestMs:20000;
     x.onerror=x.ontimeout=function(){done('Connessione non disponibile. Riprova.');};
     x.onload=function(){
       var body;
@@ -229,11 +233,13 @@ const client = (tizen: boolean) => String.raw`
     };
     if(data)x.setRequestHeader('Content-Type','application/json');
     x.send(data?JSON.stringify(data):null);
+    return x;
   }
   var frame=el('video'), player, ready=false, pendingPlay=false, loading=false, current=1, serial=0;
   var myKey='baronize:my-videos', myItems=[], myPage=1, pageSize=20;
   var titles=Object.create(null);
   var selected='', list='', advance, probe, trackIndex=-1;
+  var radioConfig=${JSON.stringify(radioFallback)}, radioPhase='done', relatedRequest, queued, failed=false, started=false;
   function options(id,raw){
     var query=(raw.split('#')[0].split('?')[1]||'');
     var supplied=query.match(/(?:^|&)list=([\w-]{2,150})(?:&|$)/);
@@ -244,10 +250,64 @@ const client = (tizen: boolean) => String.raw`
   function queueState(){
     var items=[],i=-1;
     try{items=player.getPlaylist()||[];i=player.getPlaylistIndex();}catch(e){}
+    if(items.length>1&&radioPhase!=='done'&&radioPhase!=='loading')stopRadio();
+    if(queued){items=queued;i=0;}
     var usable=!!list&&items.length>1&&i>=0&&i<items.length;
     trackIndex=usable?i:-1;
 
     songs=usable?items:[];
+  }
+  function stopRadio(){
+    clearTimeout(probe);
+    radioPhase='done';queued=null;
+    if(relatedRequest){relatedRequest.abort();relatedRequest=null;}
+  }
+  function startRelated(index){
+    var ids=queued,target=frame;
+    queued=null;radioPhase='loading';
+    clearTimeout(probe);
+    probe=setTimeout(function(){
+      if(frame!==target)return;
+      var state=player.getPlayerState();
+      if(state===-1||state===3)watch(selected,'',true);
+    },radioConfig.startMs);
+    try{player.loadPlaylist(ids,index);}catch(e){watch(selected,'',true);}
+  }
+  function resolveRadio(){
+    if(radioPhase!=='initial')return;
+    queueState();
+    if(radioPhase!=='initial')return;
+    clearTimeout(probe);
+    radioPhase='pending';
+    var target=frame;
+    relatedRequest=request('related',{videoId:selected},function(error,data){
+      if(frame!==target||radioPhase!=='pending')return;
+      relatedRequest=null;
+      queueState();
+      if(radioPhase!=='pending')return;
+      var state=failed?-1:player.getPlayerState();
+      var current=player.getVideoData&&player.getVideoData();
+      if(current&&current.video_id&&current.video_id!==selected){stopRadio();return;}
+      var ended=state===0&&started,active=state===1||state===2||(state===3&&started);
+      if(error||!data||!Array.isArray(data.ids)||!data.ids.length){
+        stopRadio();
+        if(!active&&!ended)watch(selected,'',true);
+        return;
+      }
+      queued=[selected].concat(data.ids);
+      radioPhase='queued';
+      if(active)queueState();
+      else startRelated(ended?1:0);
+    });
+  }
+  function radioState(state){
+    if(state===1){failed=false;started=true;}
+    if(radioPhase==='loading'&&(state===1||state===2)){stopRadio();return;}
+    if(radioPhase!=='initial'||(state!==1&&state!==0))return;
+    queueState();
+    if(radioPhase!=='initial')return;
+    clearTimeout(probe);
+    probe=setTimeout(resolveRadio,state===0?0:radioConfig.settleMs);
   }
   var waitTimer;
   function waiting(active){
@@ -269,12 +329,30 @@ const client = (tizen: boolean) => String.raw`
           ready=true;
           if(player&&player.getPlayerState&&player.getPlayerState()===1){waiting(false);transport(true);}
           if(pendingPlay){pendingPlay=false;togglePlayback();}
-          clearTimeout(probe);probe=setTimeout(queueState,2500);
+          if(radioPhase==='initial'){
+            clearTimeout(probe);
+            probe=setTimeout(function(){
+              if(frame!==target)return;
+              var state=player.getPlayerState();
+              if(state===-1||state===3){
+                queueState();
+                if(radioPhase==='done')watch(selected,'',true);
+                else resolveRadio();
+              }
+            },radioConfig.startMs);
+            radioState(player.getPlayerState());
+          }else if(radioPhase==='done'){clearTimeout(probe);probe=setTimeout(queueState,2500);}
         },
-        onAutoplayBlocked:function(){if(frame===target){waiting(false);transport(false);el('status').textContent=english?'Press OK to play':'Premi OK per avviare';}},
+        onAutoplayBlocked:function(){
+          if(frame!==target)return;
+          clearTimeout(probe);
+          if(radioPhase==='pending'){stopRadio();radioPhase='initial';}
+          waiting(false);transport(false);el('status').textContent=english?'Press OK to play':'Premi OK per avviare';
+        },
         onStateChange:function(e){
           if(frame!==target)return;
           waiting(e.data===3||e.data===-1);
+          radioState(e.data);
           viz.state(e.data);clearTimeout(advance);
           if(e.data!==3)transport(e.data===1);
           if(e.data===1){
@@ -287,15 +365,22 @@ const client = (tizen: boolean) => String.raw`
               try{
                 if(player.getPlayerState()!==0)return;
                 queueState();
-                if(ended>=0&&ended===trackIndex&&trackIndex+1<songs.length)player.nextVideo();
+                if(ended>=0&&ended===trackIndex&&trackIndex+1<songs.length){
+                  if(queued)startRelated(trackIndex+1);else player.nextVideo();
+                }
               }catch(err){}
             },1600);
           }
         },
         onError:function(e){
           if(frame!==target)return;
-          waiting(false);transport(false);
-          if(list&&e.data!==153){watch(selected,'',true);return;}
+          waiting(false);transport(false);clearTimeout(advance);
+          if(list&&e.data!==153){
+            failed=true;queueState();
+            if(radioPhase==='initial'||radioPhase==='pending'){waiting(true);resolveRadio();return;}
+            watch(selected,'',true);return;
+          }
+          stopRadio();
           el('status').textContent='Errore YouTube '+e.data+' · Prova un altro video.';
         }
       }});
@@ -307,6 +392,8 @@ const client = (tizen: boolean) => String.raw`
     transport(false);
     selected=frame.src.split('/embed/')[1].split('?')[0];
     list=(frame.src.match(/[?&]list=([\w-]+)/)||[])[1]||'';
+    failed=started=false;
+    radioPhase=list.indexOf(radioConfig.prefix)===0&&/[?&]start_radio=1(?:&|$)/.test(frame.src)?'initial':'done';
     trackIndex=-1;
 
     frame.tabIndex=-1;

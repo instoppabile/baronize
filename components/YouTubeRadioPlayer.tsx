@@ -2,8 +2,8 @@
 import { useLanguage } from './LocaleProvider';
 import MobileAction from './MobileAction';
 import { useEffect, useRef, useState } from 'react';
-import { continuePlaylist, youtubeEmbed, type YouTubeSource } from '../lib/youtube.ts';
-import { loadYouTubeAPI, type YTPlayer } from '../lib/youtube-player.ts';
+import { continuePlaylist, isRadio, radioFallback, youtubeEmbed, type YouTubeSource } from '../lib/youtube.ts';
+import { loadYouTubeAPI, radioQueue, type YTPlayer } from '../lib/youtube-player.ts';
 
 export type Track = { player: YTPlayer; title: string; playlist: boolean };
 
@@ -14,9 +14,18 @@ export default function YouTubeRadioPlayer({ source, onPlaybackChange, onTrack, 
   const [upcoming, setUpcoming] = useState('');
   const [ready, setReady] = useState(false);
   useEffect(() => {
+    let radio: ReturnType<typeof radioQueue> | undefined;
     function updateTrack(target: YTPlayer) {
+      const playlist = !single && (target.getPlaylist?.() || []).length > 1;
+      setReady(playlist || (!radio && !single));
       onTrack({ player: target, title: target.getVideoData?.()?.title || '',
-        playlist: !single && (target.getPlaylist() || []).length > 1 });
+        playlist });
+    }
+    function showQueue(target: YTPlayer) {
+      const items = target.getPlaylist?.() || [];
+      if (items.length > 1) {
+        setMessage(t(`Mix attivo · ${target.getPlaylistIndex() + 1} / ${items.length} · prossimo automatico`, `Mix playing · ${target.getPlaylistIndex() + 1} / ${items.length} · autoplay next`));
+      } else if (!radio?.waiting()) setMessage(t("Video singolo in riproduzione.", "Playing a single video."));
     }
     let disposed = false;
     let advanceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -54,40 +63,42 @@ export default function YouTubeRadioPlayer({ source, onPlaybackChange, onTrack, 
     host.replaceChildren(frame);
     void loadYouTubeAPI().then(api => {
       if (disposed) return;
-      player.current = new api.Player(frame, { events: {
+      const target = new api.Player(frame, { events: {
         onReady(event) {
           if (disposed) return;
           // Some failed Mix embeds stay unstarted without emitting an error.
-          if (!single && source.playlistId) {
+          if (radio) radio.ready();
+          else if (!single && source.playlistId) {
             probe = setTimeout(() => {
               if (!disposed && event.target.getPlayerState() === -1) setSingle(true);
-            }, 8000);
+            }, radioFallback.startMs);
           }
-          updateTrack(event.target); setReady(true); event.target.playVideo(); setMessage(single ? t("Video singolo.", "Single video.") : t("Mix richiesto. Il successivo partirà se YouTube fornisce una playlist riproducibile.", "Mix requested. The next track will start if YouTube provides a playable playlist.")); },
+          updateTrack(event.target); event.target.playVideo(); setMessage(single ? t("Video singolo.", "Single video.") : t("Mix richiesto. Il successivo partirà se YouTube fornisce una playlist riproducibile.", "Mix requested. The next track will start if YouTube provides a playable playlist.")); },
         onStateChange(event) {
           if (disposed) return;
           if (event.data === 1 || event.data === 2) clearTimeout(probe);
-          updateTrack(event.target);
+          radio?.stateChanged(event.data);
+          const current = player.current ?? event.target;
+          updateTrack(current);
           onPlaybackChange?.(event.data === 1);
           clearInterval(timer);
           setUpcoming('');
           if (single) return;
-          if (event.data === 1) timer = setInterval(() => checkNext(event.target), 400);
           if (event.data === 1) {
+            timer = setInterval(() => { if (player.current) checkNext(player.current); }, 400);
             clearTimeout(advanceTimer);
-            const items = event.target.getPlaylist() || [];
-            setMessage(items.length > 1 ? t(`Mix attivo · ${event.target.getPlaylistIndex() + 1} / ${items.length} · prossimo automatico`, `Mix playing · ${event.target.getPlaylistIndex() + 1} / ${items.length} · autoplay next`) : t("Video singolo in riproduzione.", "Playing a single video."));
+            showQueue(current);
           }
           if (event.data === 0) {
             // YouTube normally advances its playlist itself. Recheck after the
             // end event to avoid skipping a track that is already starting.
-            const endedIndex = event.target.getPlaylistIndex();
+            const endedIndex = current.getPlaylistIndex();
             clearTimeout(advanceTimer);
             advanceTimer = setTimeout(() => {
-              if (disposed || player.current !== event.target) return;
-              if (event.target.getPlaylistIndex() !== endedIndex) return;
-              if (event.target.getPlayerState() !== 0) return;
-              if (!continuePlaylist(event.target)) setMessage(t("Nessuna traccia successiva disponibile nel Mix incorporato.", "No next track is available in this embedded Mix."));
+              if (disposed || player.current !== current || radio?.waiting()) return;
+              if (current.getPlaylistIndex() !== endedIndex) return;
+              if (current.getPlayerState() !== 0) return;
+              if (!continuePlaylist(current)) setMessage(t("Nessuna traccia successiva disponibile nel Mix incorporato.", "No next track is available in this embedded Mix."));
             }, 1200);
           }
         },
@@ -99,15 +110,25 @@ export default function YouTubeRadioPlayer({ source, onPlaybackChange, onTrack, 
           clearTimeout(advanceTimer);
           onPlaybackChange?.(false);
           if (!single && source.playlistId && event.data !== 153) {
-            setSingle(true);
+            if (radio) radio.error();
+            else setSingle(true);
             return;
           }
+          radio?.finish();
           setMessage(t(`Video non disponibile (errore YouTube ${event.data}).`, `Video unavailable (YouTube error ${event.data}).`));
         },
-        onAutoplayBlocked() { if (!disposed) { clearTimeout(probe); onPlaybackChange?.(false); setMessage(t("Il browser ha bloccato l’avvio automatico. Premi Play nel player per iniziare.", "Autoplay was blocked. Press Play in the player to start.")); } },
+        onAutoplayBlocked() { if (!disposed) { clearTimeout(probe); radio?.blocked(); onPlaybackChange?.(false); setMessage(t("Il browser ha bloccato l’avvio automatico. Premi Play nel player per iniziare.", "Autoplay was blocked. Press Play in the player to start.")); } },
       } });
+      player.current = target;
+      if (!single && isRadio(source)) {
+        radio = radioQueue(target, source.videoId, current => {
+          player.current = current;
+          updateTrack(current);
+          showQueue(current);
+        }, () => setSingle(true));
+      }
     }).catch(error => { if (!disposed) setMessage(locale === 'it' && error instanceof Error ? error.message : t("Player non disponibile.", "Player unavailable.")); });
-    return () => { disposed = true; clearInterval(timer); onTrack(null); clearTimeout(probe); clearTimeout(advanceTimer); player.current?.destroy(); player.current = null; host.replaceChildren(); onPlaybackChange?.(false); };
+    return () => { disposed = true; radio?.finish(); clearInterval(timer); onTrack(null); clearTimeout(probe); clearTimeout(advanceTimer); player.current?.destroy(); player.current = null; host.replaceChildren(); onPlaybackChange?.(false); };
   }, [source, single, onTrack, onPlaybackChange, locale, t]);
 
   return (

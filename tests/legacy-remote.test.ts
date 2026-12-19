@@ -11,7 +11,7 @@ test('TV: default pointer steering, held arrows, playlist boundaries, visuals an
     setAttribute?():void, onclick?:(point:Point)=>void, click?():void
   };
   type RemoteEvent = Partial<Point> & {
-    movementX?:number,repeat?:boolean,key?:string, keyCode?:number, button?:number, isTrusted?:boolean,
+    target?:MockNode,movementX?:number,repeat?:boolean,key?:string, keyCode?:number, button?:number, isTrusted?:boolean,
     preventDefault():void, stopImmediatePropagation():void
   };
   type Listener = (event?:RemoteEvent)=>void;
@@ -24,13 +24,16 @@ test('TV: default pointer steering, held arrows, playlist boundaries, visuals an
     createElement(){return {style:{}}}
   };
   function el(id:string):MockNode{
-    return nodes[id]??={id,hidden:true,offsetWidth:100,value:'',parentNode:{},children:[],
+    return nodes[id]??={id,hidden:true,setAttribute(){},offsetWidth:100,value:'',parentNode:{},children:[],
       focus(){document.activeElement=this},querySelectorAll(){return this.children}};
   }
   let clock=1000,playing=true,scene=0;
-  const sandbox={el,document,window:{innerWidth:1920,addEventListener(k:string,f:Listener){handlers[k]=f}},linkInput:el('v'),
-    location:{search:''},visualsOn:false,Date:{now:()=>clock},setVisuals(on:boolean){ctx.visualsOn=on},togglePlayback(){playing=!playing},frame:null as object|null,clearTimeout(){},setTimeout(){},
-    trackIndex:0,queueState(){ctx.songs=Array.from({length:21},(_,i)=>'song'+(i+1))}};
+  let time=20;
+  let idle=()=>{};
+  Object.assign(el('progress'),{style:{}});
+  const sandbox={advance:0,probe:0,titles:{},ready:true,player:{getDuration:()=>200,getCurrentTime:()=>time,seekTo(t:number){time=t}},el,document,get playing(){return playing},window:{innerWidth:1920,addEventListener(k:string,f:Listener){handlers[k]=f}},linkInput:el('v'),
+    location:{search:''},visualsOn:false,Date:{now:()=>clock},setVisuals(on:boolean){ctx.visualsOn=on},togglePlayback(){playing=!playing},frame:null as object|null,clearTimeout(){},setTimeout(fn:()=>void,ms:number){if(ms===7000)idle=fn},
+    trackIndex:0,queueState(){ctx.songs=Array.from({length:50},(_,i)=>'song'+(i+1))}};
   Object.assign(el('home'),{insertBefore(){}});
   Object.assign(el('lookup'),{appendChild(){}});
   el('closePanel').click=()=>el('closePanel').onclick?.({clientX:0,clientY:0});
@@ -38,7 +41,7 @@ test('TV: default pointer steering, held arrows, playlist boundaries, visuals an
   el('home').children=[el('q'),el('mine1'),el('community1')];
   el('homeMine').children=[el('mine1')];
   el('homeCommunity').children=[el('community1')];
-  el('menu').children=['searchPage','linkPage','minePage','usersPage','infoPage','tipsPage'].map(el);
+  el('menu').children=['goHome','searchPage','linkPage','minePage','usersPage','infoPage','tipsPage'].map(el);
   el('links').children=[el('v')];
   el('searchPage').click=()=>el('searchPage').onclick?.({clientX:0,clientY:0});
   el('linkPage').click=()=>el('linkPage').onclick?.({clientX:0,clientY:0});
@@ -53,6 +56,15 @@ test('TV: default pointer steering, held arrows, playlist boundaries, visuals an
   ctx.show(0);
   assert.equal(document.activeElement.id,'q');
   const press=(key:string)=>handlers.keydown({key,repeat:false,preventDefault(){},stopImmediatePropagation(){}});
+  press('ArrowUp');
+  assert.equal(ctx.visualsOn,true);
+  press('ArrowDown');
+  assert.equal(ctx.visualsOn,false);
+  assert.equal(el('tracks').hidden,true);
+  press('ArrowRight');
+  assert.equal(el('overlay').hidden,false);
+  press('Escape');
+  assert.equal(document.activeElement.id,'q');
   press('ArrowDown');
   const release=(key:string)=>handlers.keyup({key,preventDefault(){},stopImmediatePropagation(){}});
   release('ArrowDown');
@@ -60,8 +72,25 @@ test('TV: default pointer steering, held arrows, playlist boundaries, visuals an
   release('Down');
   assert.equal(document.activeElement.id,'community1');
   ctx.frame={};
+  for(const id of ['mixPrev','mixNext'])el(id).click=()=>el(id).onclick?.({clientX:0,clientY:0});
   ctx.renderCards=(box,items)=>{box.children=items.map(x=>el(x.videoId))};
   handlers.keydown({keyCode:40,preventDefault(){},stopImmediatePropagation(){}});
+  assert.equal(document.activeElement.id,'pausePlay');
+  idle();
+  assert.equal(el('controls').hidden,true);
+  press('Enter');
+  press('ArrowDown');
+  assert.equal(document.activeElement.id,'seek');
+  press('ArrowRight');
+  press('ArrowRight');
+  press('Enter');
+  assert.equal(time,30);
+  Object.assign(el('seek'),{getBoundingClientRect:()=>({left:100,width:800})});
+  handlers.click({button:0,target:el('seek'),clientX:700,preventDefault(){},stopImmediatePropagation(){}});
+  assert.equal(time,150);
+  press('ArrowUp');
+  press('ArrowDown');
+  press('ArrowDown');
   assert.equal(el('tracks').hidden,false);
   assert.equal(document.activeElement.id,'song1');
   press('ArrowRight');
@@ -71,12 +100,26 @@ test('TV: default pointer steering, held arrows, playlist boundaries, visuals an
   assert.equal(document.activeElement.id,'song2');
   clock+=340;
   for(let i=0;i<20;i++){holdRight();clock+=125;}
+  assert.equal(document.activeElement.id,'mixNext');
+  press('Enter');
   assert.equal(document.activeElement.id,'song21');
+  press('ArrowLeft');
+  assert.equal(document.activeElement.id,'mixPrev');
   press('ArrowLeft');
   assert.equal(document.activeElement.id,'song20');
   for(let i=0;i<21;i++)press('ArrowLeft');
   assert.equal(document.activeElement.id,'song1');
   assert.equal(el('menu').hidden,true);
+  press('ArrowUp');
+  ctx.trackIndex=22;
+  press('ArrowDown');
+  assert.equal(document.activeElement.id,'song23');
+  assert.equal(el('songs').children.length,10);
+  assert.equal(el('songs').children[0].id,'song21');
+  for(let i=0;i<32;i++)press('ArrowRight');
+  assert.equal(document.activeElement.id,'song50');
+  press('ArrowUp');
+  assert.equal(document.activeElement.id,'seek');
   press('ArrowUp');
   press('Enter');
   assert.equal(playing,false);
@@ -98,6 +141,7 @@ test('TV: default pointer steering, held arrows, playlist boundaries, visuals an
   assert.equal(el('menu').hidden,true);
   assert.ok(ctx.frame);
   press('ArrowLeft');
+  press('ArrowLeft');
   press('ArrowDown');
   const video=ctx.frame;
   press('Enter');
@@ -107,7 +151,8 @@ test('TV: default pointer steering, held arrows, playlist boundaries, visuals an
   press('ArrowLeft');
   assert.equal(el('menu').hidden,true);
   press('Escape');
-  assert.equal(document.activeElement.id,'watch');
+  assert.equal(document.activeElement.id,'pausePlay');
+  press('ArrowLeft');
   press('ArrowLeft');
   press('ArrowUp');
   press('Enter');
@@ -118,6 +163,7 @@ test('TV: default pointer steering, held arrows, playlist boundaries, visuals an
   assert.equal(ctx.frame,video);
   assert.equal(playing,true);
   press('ArrowRight');
+  press('ArrowRight');
   assert.equal(el('overlay').hidden,false);
   assert.equal(el('lookup').hidden,false);
   assert.equal(document.activeElement.id,'q');
@@ -126,10 +172,34 @@ test('TV: default pointer steering, held arrows, playlist boundaries, visuals an
   press('ArrowUp');
   press('Enter');
   assert.equal(el('overlay').hidden,true);
-  assert.equal(document.activeElement.id,'watch');
+  assert.equal(document.activeElement.id,'pausePlay');
   assert.equal(ctx.frame,video);
   assert.equal(playing,true);
-  ctx.frame=null;
+  Object.assign(el('keys'),{appendChild(line:MockNode){this.children.push(line)}});
+  let seq=0;
+  document.createElement=()=>{
+    const node=el('key'+seq++);
+    return Object.assign(node,{style:{},appendChild(child:MockNode){node.children.push(child)},
+      click(){node.onclick?.({clientX:0,clientY:0})}});
+  };
+  press('ArrowRight');press('ArrowRight');
+  el('q').value='abc';
+  press('Enter');
+  const bottom=el('keys').children[5].children;
+  bottom[2].click?.();
+  assert.equal(el('q').value,'ab');
+  bottom[4].click?.();
+  assert.equal(el('keys').hidden,true);
+  assert.equal(el('overlay').hidden,false);
+  assert.equal(document.activeElement.id,'q');
+  press('Escape');
+  Object.assign(ctx,{viz:{state(){},video(){}},waiting(){},transport(){},releaseScreen(){}});
+  el('goHome').click=()=>el('goHome').onclick?.({clientX:0,clientY:0});
+  press('ArrowLeft');press('ArrowLeft');press('ArrowUp');
+  assert.equal(ctx.frame,video);
+  press('Enter');
+  assert.equal(ctx.frame,null);
+  el('q').value='';
   ctx.show(0);
   press('ArrowLeft');
   press('Enter');
@@ -157,6 +227,10 @@ test('TV: default pointer steering, held arrows, playlist boundaries, visuals an
   move(200,110);
   assert.equal(document.activeElement.id,'mine1');
   const cards=Array.from({length:20},(_,i)=>el('mine'+(i+1)));
+  const rail={className:'rail',clientWidth:500,scrollLeft:0};
+  cards.forEach((card,i)=>Object.assign(card,{
+    parentNode:rail,offsetLeft:i*100,previousElementSibling:cards[i-1],nextElementSibling:cards[i+1]
+  }));
   el('homeMine').children=cards;
   move(210,110);
   move(220,110);
@@ -165,10 +239,13 @@ test('TV: default pointer steering, held arrows, playlist boundaries, visuals an
   assert.equal(document.activeElement.id,'mine3');
   for(let i=1;i<=55;i++)move(230+i*5,110,60);
   assert.equal(document.activeElement.id,'mine20');
+  assert.equal(rail.scrollLeft,1505);
   move(495,110);
   assert.equal(document.activeElement.id,'mine19');
   for(let i=1;i<=55;i++)move(495-i*5,110,60);
   assert.equal(document.activeElement.id,'mine1');
+  assert.equal(rail.scrollLeft,0);
+  cards.forEach(card=>{card.parentNode={}});
   assert.equal(el('menu').hidden,true);
   let clicked=false;
   el('mine1').click=()=>{clicked=true};
@@ -180,6 +257,8 @@ test('TV: default pointer steering, held arrows, playlist boundaries, visuals an
   assert.equal(document.activeElement.id,'mine2');
   move(1919,110,120);
   move(1919,110,75);
+  assert.equal(document.activeElement.id,'mine3');
+  move(1919,110,45);
   assert.equal(document.activeElement.id,'mine4');
   move(1918,110,10);
   assert.equal(document.activeElement.id,'mine3');
@@ -238,7 +317,7 @@ test('TV: default pointer steering, held arrows, playlist boundaries, visuals an
     ctx.show(0);
     press('ArrowLeft');
     for(let i=0;i<index;i++)press('ArrowDown');
-    const item=el('menu').children[index];
+    const item=el('menu').children[index+1];
     item.click=()=>item.onclick?.({clientX:0,clientY:0});
     press('Enter');
     assert.equal(el(id).hidden,false);

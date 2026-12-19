@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {animate,scenes} from '../lib/visual.ts';
-import {kineticScenes} from '../lib/kinetic-scenes.ts';
+import {attachCheetah,kineticScenes} from '../lib/kinetic-scenes.ts';
 
 test('kinetic scenes render and Phantom Gallop keeps the exact last frame on pause',()=>{
   let next:FrameRequestCallback|undefined;
@@ -17,7 +17,7 @@ test('kinetic scenes render and Phantom Gallop keeps the exact last frame on pau
     clientWidth:960,clientHeight:540,style:{removeProperty(){}},getContext:()=>brush
   }) as unknown as HTMLCanvasElement;
   const globals={
-    window:new EventTarget(),document:{hidden:false,createElement:()=>({getContext:()=>({fillRect(){},arc(){},beginPath(){},lineTo(){},closePath(){},fill(){}})})},
+    window:new EventTarget(),document:{hidden:false,createElement:(tag:string)=>tag==='video'?{pause(){},load(){},removeAttribute(){},readyState:2,videoWidth:960,videoHeight:540}:({getContext:()=>({fillRect(){},arc(){},beginPath(){},lineTo(){},closePath(){},fill(){}})})},
     requestAnimationFrame:(cb:FrameRequestCallback)=>{next=cb;return 1;},
     cancelAnimationFrame:()=>{next=undefined;}
   };
@@ -27,7 +27,8 @@ test('kinetic scenes render and Phantom Gallop keeps the exact last frame on pau
     for(const scene of kineticScenes){
       const engine=animate(canvas,scenes.indexOf(scene.name),()=>null,()=>true,false,()=>assert.fail(scene.name),true);
       const moving=run(100);
-      assert.ok(moving.length>10);
+      if(scene.name==='Cheetah')assert.ok(moving.some(call=>call.startsWith('drawImage')));
+      else assert.ok(moving.length>10,scene.name);
       engine.pause(true);
       if(scene.name==='Phantom Gallop'){
         assert.ok(moving.includes('clip[]'));
@@ -71,20 +72,35 @@ test('Phantom Gallop cycles through 24 distinct body poses and loops',t=>{
   assert.equal(frame(0),frame(24));
 });
 
-test('Cheetah follows Medusa and loops through 16 poses per beat',()=>{
+test('Cheetah loops muted, fits the canvas and tints the video',()=>{
   assert.equal(scenes[scenes.indexOf('Medusa')+1],'Cheetah');
-  const scene=kineticScenes.find(s=>s.name==='Cheetah')!;
-  const curves:number[][]=[];
-  const brush=new Proxy({}, {get(_,key){
-    if(key==='bezierCurveTo')return (...coords:number[])=>curves.push(coords);
-    return ()=>({});
-  }}) as CanvasRenderingContext2D;
-  function pose(beats:number){
-    curves.length=0;
-    scene.draw(brush,960,540,270,0,0,0,0,0,false,{beats,kick:0} as import('../lib/music.ts').Music);
-    return JSON.stringify(curves);
+  const video={
+    src:'',muted:false,loop:false,playsInline:false,paused:true,
+    readyState:2,videoWidth:1920,videoHeight:1080,
+    play(){this.paused=false;return Promise.resolve();},
+    pause(){this.paused=true;},removeAttribute(){this.src='';},load(){}
+  };
+  Object.assign(globalThis,{document:{createElement:()=>video}});
+  const brush={save(){},restore(){},fillStyle:'',globalCompositeOperation:'',
+    drawImage(...args:unknown[]){assert.deepEqual(args,[video,-480,-270,960,540]);},
+    fillRect(){assert.equal(this.globalCompositeOperation,'multiply');}
+  };
+  const ctx=brush as unknown as CanvasRenderingContext2D;
+  const clip=attachCheetah(ctx,()=>{},()=>assert.fail());
+  try{
+    assert.equal(video.src,'/cheetah.mp4');
+    assert.ok(video.loop && video.muted && video.playsInline);
+    const scene=kineticScenes.find(s=>s.name==='Cheetah')!;
+    scene.draw(ctx,960,600,270,0,0,0,0,0,false);
+    assert.equal(video.paused,false);
+    const color=brush.fillStyle;
+    assert.ok(color);
+    scene.draw(ctx,960,600,270,0,1,0,0,0,true);
+    assert.notEqual(brush.fillStyle,color);
+    assert.ok(video.paused);
+  }finally{
+    clip.destroy();
+    Reflect.deleteProperty(globalThis,'document');
   }
-  const frames=Array.from({length:16},(_,i)=>pose(i/16));
-  assert.equal(new Set(frames).size,16);
-  assert.equal(pose(1),frames[0]);
+  assert.equal(video.src,'');
 });
