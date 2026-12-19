@@ -126,13 +126,9 @@ export const tvInput = String.raw`
   document.documentElement.classList.add('tvRemote');
   var codes={ArrowLeft:37,Left:37,ArrowRight:39,Right:39,ArrowUp:38,Up:38,
     ArrowDown:40,Down:40,Enter:13,Select:13,Back:10009,Escape:27,BrowserBack:10009};
-  var held={}, tizenParent=null;
-  function remoteCode(e){
-    var k=codes[e.key]||codes[e.code]||e.keyCode||e.which;
-    if(tizenParent&&(k===10182||e.key==='Exit'||e.key==='XF86Exit'||e.key==='Esc'))return 10009;
-    return k;
-  }
-  function keyDown(e){
+  var held={};
+  function remoteCode(e){return codes[e.key]||codes[e.code]||e.keyCode||e.which;}
+  window.addEventListener('keydown',function(e){
     var k=remoteCode(e);
     if(!k||e.isComposing)return;
     if(k>=37&&k<=40){
@@ -144,15 +140,13 @@ export const tvInput = String.raw`
       held[k]=now+(repeating?120:240);
     }
     command(k,e);
-  }
-  function keyUp(e){
+  },true);
+  window.addEventListener('keyup',function(e){
     var k=remoteCode(e);
     if(!k||k<37||k>40)return;
     if(!held[k]&&!e.isComposing&&!e.defaultPrevented)command(k,e);
     delete held[k];
-  }
-  window.addEventListener('keydown',keyDown,true);
-  window.addEventListener('keyup',keyUp,true);
+  },true);
   var px,py,dx=0,dy=0,nextStep=0,lastMove=0,lastDirection=0,pressTime=0;
   function resetMotion(){
     px=py=undefined;
@@ -174,7 +168,7 @@ export const tvInput = String.raw`
     document.addEventListener('webkitpointerlockchange',resetMotion,false);
   }
   window.addEventListener('mousemove',function(e){
-    if(tizenParent||pressTime)return;
+    if(pressTime)return;
     if(!controls.hidden&&!locked()&&e.target===seek&&document.activeElement===seek&&Math.abs(e.movementX)>Math.abs(e.movementY)){
       resetMotion();keepControls();return;
     }
@@ -203,19 +197,15 @@ export const tvInput = String.raw`
   },true);
   window.addEventListener('mousedown',function(e){
     if(e.button!==0)return;
-    e.preventDefault();
-    if(!tizenParent)pressTime=Date.now();
+    pressTime=Date.now();e.preventDefault();
   },true);
   var longPress=false;
   window.addEventListener('mouseup',function(){
-    if(tizenParent)return;
     longPress=!!pressTime&&Date.now()-pressTime>650;pressTime=0;
   },true);
   window.addEventListener('click',function(e){
     if(e.isTrusted===false||e.button!==0)return;
     e.preventDefault();e.stopImmediatePropagation();
-    // In the widget the remote owns focus. Every mouse click confirms that selection.
-    if(tizenParent){command(13,e);return;}
     if(!longPress&&!locked()&&!controls.hidden&&e.target===seek){
       var rect=seek.getBoundingClientRect();
       reveal(seek);moveTime(0,(e.clientX-rect.left)/rect.width);resetMotion();return;
@@ -226,31 +216,6 @@ export const tvInput = String.raw`
   },true);
   window.addEventListener('blur',function(){held={};pressTime=0;resetMotion();},false);
 `;
-
-// Only the packaged widget embeds /tizen-player. Its file: origin may be opaque.
-export const tizenBridge = String.raw`
-  if(window.parent!==window){
-    tizenParent=window.parent;
-    // The widget hides the frame until ready. The first key can beat the next paint.
-    var focusHome=function(){
-      if(!frame&&!panelOpen&&!menuOpen()&&keys.hidden&&!visualsOn&&document.activeElement===document.body)focus(q);
-    };
-    window.addEventListener('message',function(event){
-      if(event.source!==tizenParent||(event.origin!=='null'&&event.origin!=='file://'))return;
-      var data=event.data;
-      if(!data||(data.type!=='keydown'&&data.type!=='keyup')||typeof data.repeat!=='boolean')return;
-      if([13,37,38,39,40,10009,415,19,10252,10232,10233].indexOf(data.code)<0)return;
-      focusHome();
-      var key={keyCode:data.code,repeat:data.repeat,preventDefault:function(){},stopImmediatePropagation:function(){}};
-      if(data.type==='keydown')keyDown(key);
-      else keyUp(key);
-    },false);
-    // A file: target requires '*'. Send only fixed status strings to the parent.
-    tizenParent.postMessage('baronize:ready','*');
-    if(window.requestAnimationFrame)window.requestAnimationFrame(focusHome);
-  }
-`;
-
 export const remote = String.raw`
   var english=document.documentElement.lang==='en', q=el('q'), keys=el('keys'), menu=el('menu');
   var screens=['lookup','links','mine','users','info','coffee'], section=0, previous, panelOpen=false;
@@ -317,8 +282,7 @@ export const remote = String.raw`
     queueState();
     if(trackIndex>=0&&songs[trackIndex+direction]){
       preview=null;clearTimeout(commitTimer);
-      if(queued)startRelated(trackIndex+direction);
-      else if(direction<0)player.previousVideo();else player.nextVideo();
+      if(direction<0)player.previousVideo();else player.nextVideo();
     }else moveTime(direction*10);
   }
   toggle.onclick=togglePlayback;
@@ -435,7 +399,7 @@ export const remote = String.raw`
       b.appendChild(img);b.appendChild(label);box.appendChild(b);
       b.onclick=function(){
         if(box.id==='songs'){
-          try{waiting(true);if(queued)startRelated(offset+index);else player.playVideoAt(offset+index);}catch(e){waiting(false);}
+          try{waiting(true);player.playVideoAt(offset+index);}catch(e){waiting(false);}
           hideTracks();
         }else watch(id,item.link,false,true);
       };
@@ -451,15 +415,17 @@ export const remote = String.raw`
       });
     });
   }
-  function resetPlayer(){
-    if(typeof stopRadio==='function')stopRadio();
+  function resetPlayer(keepVisuals){
     preview=null;conceal();waiting(false);transport(false);
-    visualsOn=false;clearTimeout(advance);clearTimeout(probe);
-    frame=null;ready=pendingPlay=false;viz.state(1);
+    visualsOn=!!keepVisuals;clearTimeout(advance);clearTimeout(probe);
+    frame=null;ready=pendingPlay=false;viz.state(keepVisuals?3:1);
     try{if(player&&player.destroy)player.destroy();}catch(e){}
     player=null;el('slot').textContent='';
-    if(!el('stage').hidden)el('visualToggle').click();
-    viz.video(false);tracks.hidden=true;
+    if(!keepVisuals){
+      if(!el('stage').hidden)el('visualToggle').click();
+      viz.video(false);
+    }
+    tracks.hidden=true;
     document.body.className='';
   }
   function cinema(){
@@ -467,7 +433,7 @@ export const remote = String.raw`
     panelOpen=false;
 
     keys.hidden=menu.hidden=true;
-    start();enterScreen();setVisuals(false);
+    start();enterScreen();setVisuals(visualsOn);
   }
   function resumeView(){
     el('overlay').hidden=true;
@@ -598,11 +564,6 @@ export const remote = String.raw`
   function command(k,e){
     var b=document.activeElement,back=k===27||k===10009||k===461||k===8||k===4;
     if(k===8&&b.tagName==='INPUT'&&!b.readOnly&&b.value)return;
-    if(tizenParent&&frame&&(k===10232||k===10233)){
-      e.preventDefault();
-      if(!e.repeat)skip(k===10232?-1:1);
-      return;
-    }
     if(frame&&(k===10252||k===415||k===19||k===179)){
       e.preventDefault();
       if(inVideo()&&!visualsOn&&tracks.hidden&&!menuOpen())reveal();
@@ -664,7 +625,6 @@ export const remote = String.raw`
       else if(panelOpen)dismissPanel();
       else if(section!==0)show(0);
       else if(section===0&&b!==q)q.focus();
-      else if(tizenParent)tizenParent.postMessage('baronize:exit','*');
       else openMenu();
       return;
     }
@@ -677,18 +637,6 @@ export const remote = String.raw`
     }
 
     if(!keys.hidden){navigate(Array.prototype.map.call(keys.children,buttons),b,k);return;}
-    if(tizenParent&&frame&&panelOpen&&section===0){
-      var results=el('results'),firstResult=results.firstElementChild;
-      if(k===39&&(!firstResult||b===firstResult)){
-        // Holding Right to open search must not immediately close it again.
-        if(!e.repeat)dismissPanel();
-        return;
-      }
-      if(k===37&&b===firstResult){
-        focus(results.lastElementChild);
-        return;
-      }
-    }
     if(b===el('myVideos')){show(0);return;}
     if(!panelOpen&&b===q){
       if(k===38){setVisuals(true);return;}

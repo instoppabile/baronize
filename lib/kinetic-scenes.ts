@@ -354,18 +354,58 @@ const opal:Effect=(c,w,h,r,t,b,m,a,s,still)=>{
     }
     const fade=min(1,p.age/1.6);
     c.globalAlpha=fade*fade*(3-2*fade);
-    const q=p.phase+field.time*.14;
-    const x=p.x=w*p.u+r*.11*cos(q);
-    const y=p.y=h*.91*p.v+r*(.09*sin(q)+.28*(.5-p.age/p.life));
-    const swell=p.burst<0?0:.24*elapsed/.09;
+    // A shared breeze carries the bubbles, with slower drift for larger films.
+    const time=field.time, q=p.phase+time*(.54-.28*p.size+.13*p.v);
+    const breeze=.075*sin(time*.34+2*p.v);
+    const x=p.x=w*p.u*.91+r*(breeze+.114*cos(q)+.031*sin(2.17*q));
+    const rise=p.age/p.life;
+    const y=p.y=h*(.34+.32*p.v-(.63+.1*cos(p.phase))*rise)
+      +r*(.043*sin(1.47*q)+.016*cos(q*2.6));
+    const swell=p.burst<0?0:.14*elapsed/.09;
     const growth=min(1,p.age/p.growTime);
     const radius=.009+(p.size-.009)*growth*growth*(3-2*growth);
-    const R=p.radius=max(2,r*radius*(1+.09*sin(p.phase+t)+.23*level+swell));
-    const g=c.createRadialGradient(x,y,0,x,y,R);
-    g.addColorStop(0,ink(hue,82,.035));g.addColorStop(R < 12 ? .68 : .84,ink(hue,68,.18));
-    g.addColorStop(.93,ink(hue,78,.4));
-    g.addColorStop(.97,ink(rim,81,.68));g.addColorStop(1,ink(rim,90,0));
-    c.fillStyle=g;pearl(c,x,y,R);bloom(c,x-R*.57,y-R*.68,R*.24,hue,.9);
+    const R=p.radius=max(2,r*radius*(1+.026*sin(p.phase+t)+.075*field.level+swell));
+    c.save();
+    c.translate(x,y);
+    const stretch=1+(.022+.026*field.level)*sin(2.3*q+t*.42);
+    c.rotate(.24*sin(q));
+    c.scale(stretch,1/stretch);
+    const g=c.createRadialGradient(0,0,0,0,0,R);
+    g.addColorStop(0,ink(hue,82,.008));
+    g.addColorStop(.72,ink(hue,65,.036));
+    g.addColorStop(.9,ink(hue,72,.12));
+    g.addColorStop(.976,ink(rim,80,R<12?.65:.31));
+    g.addColorStop(1,ink(rim,90,0));
+    c.fillStyle=g;pearl(c,0,0,R);
+    if(R>=9){
+      // Thin-film colour shifts around the rim, independently of the light source.
+      const angle=q*.73+.32*sin(q*1.6);
+      const dx=R*cos(angle),dy=R*sin(angle);
+      const film=c.createLinearGradient(-dx,-dy,dx,dy);
+      film.addColorStop(0,ink(hue-49,70,.84));
+      film.addColorStop(.23,ink(hue,78,.36));
+      film.addColorStop(.51,ink(rim+76,64,.18));
+      film.addColorStop(.78,ink(rim+122,76,.58));
+      film.addColorStop(1,ink(rim,84,.86));
+      const arc=(radius:number,start:number,end:number,width:number)=>{
+        c.beginPath();c.arc(0,0,R*radius,start,end);
+        c.lineWidth=max(.7,R*width);c.stroke();
+      };
+      c.strokeStyle=film;
+      arc(.985,0,tau,.018);
+      c.lineCap='round';
+      arc(.908,angle-.66,angle+.66,.042);
+      if(R>22){
+        arc(.86,angle+2.55,angle+3.68,.016);
+        c.strokeStyle=ink(rim,92,.42);
+        arc(.94,.54,1.52,.012);
+      }
+      c.strokeStyle='rgba(255,255,255,.82)';
+      arc(.815,3.83,4.27,.048);
+      arc(.837,4.39,4.49,.027);
+      pearl(c,-R*.69,-R*.37,max(.8,.037*R));
+    }
+    c.restore();
   }
 };
 
@@ -750,7 +790,35 @@ const vortex:Effect=(c,w,h,r,t,b,m,a,s,still,music)=>{
     c.fill();
   }
 };
-type Clip={video:HTMLVideoElement,last:number,elapsed:number,rate:number,nextUpdate:number,fixed:boolean};
+// Two full speed waves, then a slower reverse and return.
+const cheetahRamp=12, cheetahForward=4*cheetahRamp, cheetahReplay=12;
+type CheetahFrame={image:HTMLCanvasElement,time:number};
+type Clip={
+  video:HTMLVideoElement,last:number,elapsed:number,rate:number,fixed:boolean,
+  clock:number,beat:number,frames:CheetahFrame[],replay:boolean,disabled:boolean
+};
+// The source is 24 fps. Retain only the approach to a turn, never the entire movie.
+function rememberCheetah(clip:Clip,width:number){
+  const {video,frames}=clip;
+  const time=Math.floor(video.currentTime*24)/24+clip.elapsed-video.currentTime;
+  if(frames.length && time-frames[frames.length-1].time<.02)return;
+  try{
+    const frame=frames.length>=32?frames.shift()!:{image:document.createElement('canvas'),time};
+    const image=frame.image;
+    if(image.width!==width || image.height!==Math.round(width*video.videoHeight/video.videoWidth)){
+      image.width=width;
+      image.height=Math.round(width*video.videoHeight/video.videoWidth);
+    }
+    const ctx=image.getContext('2d',{alpha:false});
+    if(!ctx)throw Error('Frame cache unavailable');
+    ctx.drawImage(video,0,0,width,image.height);
+    frame.time=time;
+    frames.push(frame);
+  }catch{
+    clip.disabled=true;
+    frames.length=0;
+  }
+}
 const clips=new WeakMap<Brush,Clip>();
 export function attachCheetah(c:Brush,refresh:()=>void,fail:()=>void){
   const video=document.createElement('video');
@@ -759,7 +827,7 @@ export function attachCheetah(c:Brush,refresh:()=>void,fail:()=>void){
   video.playsInline=true;
   video.onloadeddata=refresh;
   video.onerror=fail;
-  clips.set(c,{video,last:0,elapsed:0,rate:1,nextUpdate:0,fixed:false});
+  clips.set(c,{video,last:0,elapsed:0,rate:1,fixed:false,clock:0,beat:cheetahRamp,frames:[],replay:false,disabled:false});
   video.src='/cheetah.mp4';
   return {
     pause(){video.pause();},
@@ -829,37 +897,62 @@ const cheetah:Effect=(c,w,h,r,t,b,m,a,seconds,still,music)=>{
   const clip=clips.get(c);
   if(!clip)return;
   const {video}=clip;
-  if(still){
+  const dt=still?0:min(.15,max(0,seconds-clip.clock));
+  clip.clock=seconds;
+  const ready=video.readyState>=2 && video.videoWidth && video.videoHeight;
+  const {frames}=clip;
+  if(ready && !still){
+    const previous=clip.beat;
+    clip.beat=(previous+dt*max(80,min(150,music?.bpm??120))/60)%(cheetahForward+cheetahReplay);
+    const beat=clip.beat;
+    if(beat<previous){
+      clip.replay=false;
+      frames.length=0;
+    }
+    if(!clip.replay){
+      const position=video.currentTime||0;
+      let delta=position-clip.last;
+      if(delta<0 && Number.isFinite(video.duration))delta+=video.duration;
+      clip.elapsed+=max(0,delta);
+      clip.last=position;
+      // Long cosine ramps plus a time-based filter keep percussion from jerking the video.
+      const wave=.5-.5*cos(PI*beat/cheetahRamp);
+      const target=.25+wave*(.88+.32*b+.18*m);
+      clip.rate+=(target-clip.rate)*(1-Math.exp(-dt*3));
+      if(!clip.fixed && Math.abs(video.playbackRate-clip.rate)>.008){
+        try{video.playbackRate=clip.rate;}catch{clip.fixed=true;}
+      }
+      if(beat>=cheetahForward-5 && beat<cheetahForward+1 && !clip.disabled){
+        rememberCheetah(clip,min(video.videoWidth,r<300?480:854));
+        if(beat>=cheetahForward && previous<cheetahForward && frames.length>=6)clip.replay=true;
+      }
+    }
+  }
+  if(still || clip.replay){
     if(!video.paused)video.pause();
   }else if(video.paused && !video.error){
     video.play()?.catch(()=>{});
   }
-  if(video.readyState<2 || !video.videoWidth || !video.videoHeight)return;
-  // Follow the decoded clip across loops, stalls and rate-limited TV players.
-  const position=video.currentTime;
-  let delta=position-clip.last;
-  if(delta<0 && Number.isFinite(video.duration))delta+=video.duration;
-  clip.elapsed+=max(0,delta);
-  clip.last=position;
-  if(!still && !clip.fixed && seconds>=clip.nextUpdate){
-    clip.nextUpdate=seconds+.08;
-    // Ease down over four beats, linger for two, then accelerate into the downbeat.
-    const beat=(music?.beats??seconds*2)%16;
-    const ramp=max(0,min(1,min((beat-8)/4,(16-beat)/2)));
-    const slow=ramp*ramp*(3-2*ramp);
-    const pace=.72+.36*b+.28*(music?.kick??0)+.16*m;
-    const target=.25+(pace-.25)*(1-slow);
-    clip.rate+=(target-clip.rate)*(target>clip.rate?.52:.32);
-    const rate=Math.round(clip.rate*20)/20;
-    if(Math.abs(video.playbackRate-rate)>.025){
-      try{video.playbackRate=rate;}catch{clip.fixed=true;}
-    }
-  }
+  if(!ready)return;
   const scale=min(w/video.videoWidth,h/video.videoHeight);
   const width=video.videoWidth*scale,height=video.videoHeight*scale;
   const x=-width/2,y=-height/2;
   c.save();
-  c.drawImage(video,x,y,width,height);
+  let motion=clip.elapsed;
+  if(clip.replay){
+    // Zero velocity at both turns. Return to the exact paused frame before resuming.
+    const last=frames[frames.length-1].time;
+    const rewind=.5-.5*cos(tau*(clip.beat-cheetahForward)/cheetahReplay);
+    const cursor=last-(last-frames[0].time)*rewind;
+    motion-=last-cursor;
+    let index=1;
+    while(index<frames.length-1 && frames[index].time<cursor)index++;
+    const left=frames[index-1],right=frames[index];
+    c.drawImage(left.image,x,y,width,height);
+    c.globalAlpha=max(0,min(1,(cursor-left.time)/(right.time-left.time)));
+    c.drawImage(right.image,x,y,width,height);
+    c.globalAlpha=1;
+  }else c.drawImage(video,x,y,width,height);
   // Tint the dust and the footage together.
   const kick=music?.kick??0;
   const pulse=min(1,.6*b+.7*kick);
@@ -871,7 +964,7 @@ const cheetah:Effect=(c,w,h,r,t,b,m,a,seconds,still,music)=>{
   for(let i=0;i<200;i++){
     const wake=i>=144;
     const grain=(i*67%149)/149;
-    const cycle=clip.elapsed/(1.65+1.55*grain)+i*.618034;
+    const cycle=motion/(1.65+1.55*grain)+i*.618034;
     const age=cycle%1;
     const seed=i*137+Math.floor(cycle)*71;
     const lift=.5+.5*sin(seed*1.73);
@@ -886,7 +979,7 @@ const cheetah:Effect=(c,w,h,r,t,b,m,a,seconds,still,music)=>{
     c.globalAlpha=fade*(.22+.39*grain+.13*pulse)*(wake?.78:1);
     pearl(c,px*width,py*height,max(.55,unit*(.52+.92*grain*grain)));
   }
-  // drawCheetahSpeedLines(c,w,width,height,unit,clip.elapsed,pulse);
+  // drawCheetahSpeedLines(c,w,width,height,unit,motion,pulse);
   c.globalAlpha=1;
   c.globalCompositeOperation='multiply';
   const tint=c.createLinearGradient(x,-height*.16,-x,height*.16);

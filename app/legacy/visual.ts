@@ -3,7 +3,7 @@ export const visualScript = String.raw`
 function createVisual(){
   var panel=el('visual'), stage=el('stage'), canvas=el('art'), open=el('visualToggle');
   var picker=el('scenePicker'), failure=el('visualFailure'), wide=el('wide'), exit=el('exitArt');
-  var ctx, mode=0, running=0, last=0, t=0, distance=0, paused=false, videoFull=false;
+  var ctx, mode=0, running=0, last=0, t=0, distance=0, paused=false, motion=1, videoFull=false;
   var W=768,H=432, tau=Math.PI*2, sin=Math.sin, cos=Math.cos, peaks=[], stars=[], palette=[];
   var i, bg, spectrum, glow, original='', active=false;
   var rhythm=null, tap=el('tapTempo'), tapTimer;
@@ -13,7 +13,8 @@ function createVisual(){
     if(tap.hidden!==hidden)tap.hidden=hidden;
     // Slow TV iframes can stop reporting time while audio keeps playing.
     // Use the free-running ambient clock until a fresh sample arrives.
-    return hidden && !paused ? null : value;
+    if(paused)return {running:false,time:0,beat:0,bpm:value?value.bpm:120};
+    return hidden ? null : value;
   }
   tap.onclick=function(){
     if(!rhythm)return;
@@ -208,15 +209,16 @@ function createVisual(){
     var pulse=null;
     try{pulse=sample();}catch(ignore){rhythm=null;}
     // Keep hue changes smooth through beat accents and ambient speed ramps.
-    if(!paused&&(!pulse||pulse.running))colorTime+=dt;
-    if(pulse)dt*=pulse.running ? .65+1.6*Math.exp(-6*((pulse.beat%1+1)%1)):0;
+    colorTime+=dt;
+    motion+=((paused ? .18 : 1)-motion)*(1-Math.exp(-dt*5));
+    if(pulse)dt*=pulse.running ? .65+1.6*Math.exp(-6*((pulse.beat%1+1)%1)):1;
     // Time Traveler already ramps its own speed. Preserve the two meters.
     if(mode===2||mode>=4){
       var amount=(mode===2||mode===4) ? .42 : (mode===8||mode===9) ? .32 : .18;
       dt*=1+amount*sin(colorTime*.38+sin(colorTime*.19));
     }
-    t+=dt*(paused ? 0.12:1);ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
-    if(mode===0)eq(dt);else if(mode===1)spectral();else if(mode===2)warp();else if(mode===3)space(dt*(paused ? 0.12:1));
+    t+=dt*motion;ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+    if(mode===0)eq(dt);else if(mode===1)spectral();else if(mode===2)warp();else if(mode===3)space(dt*motion);
     else{
       ctx.save();ctx.translate(384,216);
       if(mode!==7){ctx.fillStyle=glow;ctx.fillRect(-95,-95,190,190);}
@@ -425,6 +427,6 @@ function createVisual(){
   document.addEventListener('fullscreenchange',changed);
   document.addEventListener('webkitfullscreenchange',changed);
   document.addEventListener('visibilitychange',sync);
-  return {state:function(n){paused=n===0||n===2;},video:function(v){videoFull=v;sync();}};
+  return {state:function(n){paused=n!==1;},video:function(v){if(videoFull!==v){videoFull=v;sync();}}};
 }
 `;

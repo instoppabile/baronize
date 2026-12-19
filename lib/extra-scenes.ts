@@ -470,7 +470,14 @@ const cathedral:Effect=(c,w,h,r,t,b,m,a,seconds=0,_still,music)=>{
 const rainSeed=Math.random()*1000;
 const drops:Effect=(c,w,h,r,t,b,m,a,seconds=0)=>{
   c.globalCompositeOperation='lighter';
-  light(c,0,0,max(w,h)*.69,'#081b30');
+  // One moving film palette for the whole surface, including older ripples.
+  const hue=(156+seconds*3)%360;
+  const shimmer=9+7*sin(seconds*.21);
+  const glow='hsl('+hue+',90%,18%)';
+  const tint='hsla('+hue+',95%,62%,';
+  const crestColor='hsl('+hue+',95%,79%)';
+  const pearlColor='hsl('+hue+',100%,86%)';
+  light(c,0,0,max(w,h)*.69,'hsl('+hue+',68%,9%)');
   // Sample a rolling window of impacts, including rain before the first frame.
   // Positions and expansion depend only on elapsed time, never on a beat.
   const interval=.62;
@@ -488,7 +495,6 @@ const drops:Effect=(c,w,h,r,t,b,m,a,seconds=0)=>{
     const p=age/life;
     const x=(random(2)-.5)*w*.93;
     const y=(random(3)-.5)*h*.82;
-    const hue=(156+seconds*3+120*((id%3+3)%3))%360;
     const size=.68+.54*random(4);
     const radius=unit*size*(.018+.94*p);
     const fade=(1-p)*(1-p)*Math.min(1,age*4);
@@ -496,7 +502,7 @@ const drops:Effect=(c,w,h,r,t,b,m,a,seconds=0)=>{
     c.translate(x,y);
     c.scale(1,.54+.15*(y/h+.5));
     c.globalAlpha=fade*(.84+.08*b);
-    light(c,0,0,unit*size*(.19+.45*p),'hsl('+hue+',90%,18%)');
+    light(c,0,0,unit*size*(.19+.45*p),glow);
 
     // Diffuse shoulders and a thin crest on each travelling wave.
     for(let j=0;j<3;j++){
@@ -506,11 +512,10 @@ const drops:Effect=(c,w,h,r,t,b,m,a,seconds=0)=>{
       const outer=crest+blur;
       const wave=c.createRadialGradient(0,0,max(0,crest-blur),0,0,outer);
       const center=crest<blur?crest/outer:.5;
-      const tint='hsla('+hue+',95%,62%,';
       wave.addColorStop(0,tint+'0)');
-      wave.addColorStop(center*.72,tint+'.21)');
-      wave.addColorStop(center,'hsl('+hue+',95%,79%)');
-      wave.addColorStop(center+.065,tint+'.48)');
+      wave.addColorStop(center*.72,'hsla('+(hue-shimmer)+',95%,62%,.21)');
+      wave.addColorStop(center,crestColor);
+      wave.addColorStop(center+.065,'hsla('+(hue+shimmer)+',95%,68%,.48)');
       wave.addColorStop(center+.24,tint+'.13)');
       wave.addColorStop(1,tint+'0)');
       c.globalAlpha=fade*(.91+.06*m)*(1-j*.28)*Math.min(1,crest/blur);
@@ -519,7 +524,7 @@ const drops:Effect=(c,w,h,r,t,b,m,a,seconds=0)=>{
     }
     if(age<1.6){
       c.globalAlpha=fade*(1-age/1.6)*(.9+.08*a);
-      light(c,0,0,unit*.087*size,'hsl('+hue+',100%,86%)');
+      light(c,0,0,unit*.087*size,pearlColor);
     }
     c.restore();
   }

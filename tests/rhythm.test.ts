@@ -42,7 +42,8 @@ test('smart bass peaks at the beat, rests on pause and handles backwards seeks',
   const synth=createAmbient(()=>.5);
   const bass=(beat:number,running=true)=>synth(.02,new Uint8Array(32),new Float32Array(32),{time:1,beat,running,bpm:120}).bass;
   assert.ok(bass(0)>bass(.5)*3);
-  assert.equal(bass(0,false),0);
+  for(let i=0;i<60;i++)bass(0,false);
+  assert.ok(bass(0,false)<.001);
   assert.equal(bass(-4096.5),bass(127.5));
 });
 

@@ -1,7 +1,7 @@
 'use client';
 import { useLanguage } from './LocaleProvider';
 import { createRhythm } from '../lib/rhythm.ts';
-import { useMemo, useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import type { AudioCapture, AudioStatus } from '../lib/audio-capture.ts';
 import type { Track } from './YouTubeRadioPlayer';
 import { animate, scenes } from '../lib/visual.ts';
@@ -31,7 +31,9 @@ export default function Visualizer({open,capture,status,playing,mode,video,hasVi
   const { t } = useLanguage();
 
   const player=track?.player;
-  const rhythm=useMemo(()=>createRhythm(),[player,track?.title]);
+  const [rhythm]=useState(createRhythm);
+  const source=useRef({player,hasVideo});
+  useEffect(()=>{source.current={player,hasVideo};},[player,hasVideo]);
   const [feedback,setFeedback]=useState('');
   const [smart,setSmart]=useState(false);
   useEffect(()=>{
@@ -58,13 +60,14 @@ export default function Visualizer({open,capture,status,playing,mode,video,hasVi
     let synced:boolean|undefined;
     const fail=()=>setFailed(true);
     try{engine.current=animate(canvas.current,scene,()=>live.current ? capture.current?.analyser??null : null,()=>active.current,frozen.current,fail,false,()=>{
-      const sample=rhythm.read(player??null,Date.now());
+      const sample=rhythm.read(source.current.player??null,Date.now());
       if(!!sample!==synced){synced=!!sample;setSmart(synced);}
-      return sample;
+      // Keep the visual mounted while YouTube replaces the player or loads a track.
+      return sample ?? (source.current.hasVideo ? {running:false,time:0,beat:0,bpm:120} : null);
     },color=>setColors(previous=>({...previous,[scenes[scene]]:color})));}
     catch{fail();}
     return ()=>{engine.current?.destroy();engine.current=null;};
-  },[open,scene,capture,player,rhythm]);
+  },[open,scene,capture,rhythm]);
   useEffect(()=>{frozen.current=paused;engine.current?.pause(paused);},[paused]);
   useEffect(()=>{
     if(!mode) { setIdle(false); return; }

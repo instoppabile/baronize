@@ -146,7 +146,8 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
       }
     }
     const sync=meter ? null : rhythm?.();
-    const dt=sync && !sync.running ? 0 : min(limited ? .12 : .05,(now-last)/1000);
+    // Buffering affects audio energy only. Scene time belongs to the visual.
+    const dt=min(limited ? .12 : .05,(now-last)/1000);
     const colors=scene===10 ? teslaPalette(hueTime) : warpPalette ? warpPalette(still?0:dt) : palettes[max(0,scene)];
     last=now;
     age+=dt;
@@ -182,7 +183,7 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
       ctx.globalAlpha=1;
       if(extra.name!=='Opal' && extra.name!=='Vortex' && extra.name!=='Moiré') ctx.translate(0,(top-bottom)/2);
       painted=true;
-      extra.draw(ctx,w,clip || extra.name==='Caldera'?safeH:h,min(safeW,safeH)/2,t,bass,mid,high,hueTime,still || sync?.running===false,music);
+      extra.draw(ctx,w,clip || extra.name==='Caldera'?safeH:h,min(safeW,safeH)/2,t,bass,mid,high,hueTime,still,music);
       ctx.restore();
       return;
     }

@@ -1,16 +1,24 @@
 // A silent, evolving musical spectrum: shared by meters and every spatial scene.
 export function createAmbient(random = Math.random) {
+  let started=false;
   let time = 0, beat = 0, nextPhrase = 0;
   let tempo = 128, targetTempo = 128, energy = .85, targetEnergy = .85;
   let tone = .45, targetTone = .45;
   let kick = 0, snare = 0, hat = 0, step = -1;
   const phases = Array.from({length: 8}, () => random() * Math.PI * 2);
   return (dt: number, bins: Uint8Array, fft: Float32Array, sync?: import('./rhythm.ts').RhythmSample, drums?:import('./music.ts').Percussion) => {
-    if(sync){
+    if(sync && !sync.running){
+      // Release the last musical accent without following a reset player clock.
+      energy=started ? energy*Math.exp(-dt*5) : 0;
+      kick*=Math.exp(-dt*8);
+      snare*=Math.exp(-dt*15);
+      hat*=Math.exp(-dt*24);
+      time+=dt;
+    }else if(sync){
       time=sync.time;
       beat=((sync.beat%128)+128)%128;
       const phrase=(beat%32)/32;
-      energy=sync.running ? .82+.18*phrase : 0;
+      energy=.82+.18*phrase;
       tone=.5+.4*Math.sin(beat*Math.PI/32);
       kick=Math.exp(-4.8*(beat%1));
       snare=Math.exp(-7*((beat+1)%2));
@@ -40,8 +48,9 @@ export function createAmbient(random = Math.random) {
         if (tick % 2 === 0 || random() < .22) hat = .3 + random() * .7;
       }
     }
+    started=true;
     if(drums){
-      drums.beat=sync?.beat??beat;
+      drums.beat=sync?.running ? sync.beat : beat;
       drums.bpm=sync?.bpm??tempo;
       drums.kick=kick*energy;
       drums.snare=snare*energy;

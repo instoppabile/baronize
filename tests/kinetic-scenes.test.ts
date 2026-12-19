@@ -75,15 +75,29 @@ test('Phantom Gallop cycles through 24 distinct body poses and loops',t=>{
 test('Cheetah loops muted, fits the canvas and tints the video',()=>{
   assert.equal(scenes[scenes.indexOf('Medusa')+1],'Cheetah');
   const video={
-    src:'',muted:false,loop:false,playsInline:false,paused:true,
+    currentTime:0,playbackRate:1,src:'',muted:false,loop:false,playsInline:false,paused:true,
     readyState:2,videoWidth:1920,videoHeight:1080,
     play(){this.paused=false;return Promise.resolve();},
     pause(){this.paused=true;},removeAttribute(){this.src='';},load(){}
   };
   Object.assign(globalThis,{document:{createElement:()=>video}});
+  const colors:string[]=[];
+  const trails:number[][]=[];
+  const dust:number[][]=[];
+  let viewport=960;
   const brush={save(){},restore(){},fillStyle:'',globalCompositeOperation:'',
+    beginPath(){},fill(){},arc(x:number,y:number){dust.push([x,y]);},
+    createLinearGradient(){return {addColorStop(_:number,color:string){
+      if(color.startsWith('hsla'))colors.push(color);
+    }};},
     drawImage(...args:unknown[]){assert.deepEqual(args,[video,-480,-270,960,540]);},
-    fillRect(){assert.equal(this.globalCompositeOperation,'multiply');}
+    fillRect(x:number,y:number,w:number,h:number){
+      if(this.globalCompositeOperation==='lighter')trails.push([x,y+h/2,w]);
+      else {
+        assert.equal(this.globalCompositeOperation,'multiply');
+        assert.deepEqual([x,w],[-viewport/2,viewport]);
+      }
+    }
   };
   const ctx=brush as unknown as CanvasRenderingContext2D;
   const clip=attachCheetah(ctx,()=>{},()=>assert.fail());
@@ -91,16 +105,80 @@ test('Cheetah loops muted, fits the canvas and tints the video',()=>{
     assert.equal(video.src,'/cheetah.mp4');
     assert.ok(video.loop && video.muted && video.playsInline);
     const scene=kineticScenes.find(s=>s.name==='Cheetah')!;
-    scene.draw(ctx,960,600,270,0,0,0,0,0,false);
+    scene.draw(ctx,960,600,270,0,0,0,0,.1,false);
     assert.equal(video.paused,false);
-    const color=brush.fillStyle;
-    assert.ok(color);
-    scene.draw(ctx,960,600,270,0,1,0,0,0,true);
-    assert.notEqual(brush.fillStyle,color);
+    assert.ok(dust.some(([x,y])=>x>200 && y>70));
+    assert.ok(dust.some(([x,y])=>x<-100 && y<50));
+    const initialDust=dust.splice(0);
+    assert.equal(initialDust.length,200);
+    assert.ok(initialDust.slice(144).every(([x])=>x<-.35*960 && x>-.5*960));
+    assert.equal(trails.length,0);
+    assert.equal(new Set(colors).size,7);
+    scene.draw(ctx,960,600,270,0,1,0,0,.1,true);
+    assert.notEqual(colors[0],colors[7]);
     assert.ok(video.paused);
+    assert.deepEqual(dust.splice(0),initialDust);
+    video.currentTime=.1;
+    scene.draw(ctx,960,600,270,0,1,0,0,2,false);
+    assert.notDeepEqual(dust,initialDust);
+    assert.notEqual(colors[7],colors[14]);
+    assert.equal(video.paused,false);
+    viewport=1440;
+    trails.length=0;
+    for(let frame=0;frame<300;frame++){
+      dust.length=0;
+      video.currentTime+=1/60;
+      scene.draw(ctx,viewport,540,270,0,0,0,0,2+frame/60,false);
+      assert.ok(dust.slice(144).every(([x])=>x<-.35*960 && x>-.5*960));
+    }
+    assert.equal(trails.length,0);
   }finally{
     clip.destroy();
     Reflect.deleteProperty(globalThis,'document');
   }
   assert.equal(video.src,'');
+});
+
+test('Cheetah eases through reverse and returns to the paused source without seeking',()=>{
+  let position=0,stamp=0,allocated=0,slow=1,fast=1;
+  const video={paused:true,playbackRate:1,readyState:2,videoWidth:854,videoHeight:480,
+    duration:97/24,get currentTime(){return position%this.duration;},
+    play(){this.paused=false;},pause(){this.paused=true;},removeAttribute(){},load(){}};
+  const frame=()=>{
+    allocated++;
+    return {stamp:0,getContext(){return {drawImage:()=>{this.stamp=position;}};}};
+  };
+  Object.assign(globalThis,{document:{createElement:(tag:string)=>tag==='video'?video:frame()}});
+  const brush={globalAlpha:1,save(){},restore(){this.globalAlpha=1;},beginPath(){},arc(){},fill(){},fillRect(){},
+    createLinearGradient:()=>({addColorStop(){}}),
+    drawImage(source:{stamp?:number}){
+      stamp+=((source.stamp??position)-stamp)*this.globalAlpha;
+    }};
+  const ctx=brush as unknown as CanvasRenderingContext2D;
+  const clip=attachCheetah(ctx,()=>{},()=>assert.fail());
+  const scene=kineticScenes.find(e=>e.name==='Cheetah')!;
+  const samples:number[]=[];
+  try{
+    for(let i=0;i<1500;i++){
+      const rate=video.playbackRate;
+      if(!video.paused)position+=rate/60;
+      scene.draw(ctx,960,540,270,0,.7,.5,0,i/60,false);
+      assert.ok(Math.abs(video.playbackRate-rate)<.04);
+      slow=Math.min(slow,rate);fast=Math.max(fast,rate);
+      if(i===1170){
+        const frozen=stamp;
+        scene.draw(ctx,960,540,270,0,.7,.5,0,i/60,true);
+        assert.equal(stamp,frozen);
+        assert.ok(video.paused);
+      }
+      samples.push(stamp);
+    }
+    assert.ok(slow<.35 && fast>1.3);
+    assert.ok(allocated>=6 && allocated<=32);
+    assert.ok(samples[1080]-samples[1260]>.6);
+    assert.ok(Math.abs(samples[1080]-samples[1440])<.06);
+    for(let i=1082;i<1260;i++)assert.ok(samples[i]<=samples[i-1]+1e-6);
+    for(let i=1261;i<1440;i++)assert.ok(samples[i]>=samples[i-1]-1e-6);
+    assert.equal(video.paused,false);
+  }finally{clip.destroy();Reflect.deleteProperty(globalThis,'document');}
 });
