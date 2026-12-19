@@ -126,9 +126,9 @@ export const tvInput = String.raw`
   document.documentElement.classList.add('tvRemote');
   var codes={ArrowLeft:37,Left:37,ArrowRight:39,Right:39,ArrowUp:38,Up:38,
     ArrowDown:40,Down:40,Enter:13,Select:13,Back:10009,Escape:27,BrowserBack:10009};
-  var held={};
+  var held={}, tizenParent=null;
   function remoteCode(e){return codes[e.key]||codes[e.code]||e.keyCode||e.which;}
-  window.addEventListener('keydown',function(e){
+  function keyDown(e){
     var k=remoteCode(e);
     if(!k||e.isComposing)return;
     if(k>=37&&k<=40){
@@ -140,13 +140,15 @@ export const tvInput = String.raw`
       held[k]=now+(repeating?120:240);
     }
     command(k,e);
-  },true);
-  window.addEventListener('keyup',function(e){
+  }
+  function keyUp(e){
     var k=remoteCode(e);
     if(!k||k<37||k>40)return;
     if(!held[k]&&!e.isComposing&&!e.defaultPrevented)command(k,e);
     delete held[k];
-  },true);
+  }
+  window.addEventListener('keydown',keyDown,true);
+  window.addEventListener('keyup',keyUp,true);
   var px,py,dx=0,dy=0,nextStep=0,lastMove=0,lastDirection=0,pressTime=0;
   function resetMotion(){
     px=py=undefined;
@@ -216,6 +218,31 @@ export const tvInput = String.raw`
   },true);
   window.addEventListener('blur',function(){held={};pressTime=0;resetMotion();},false);
 `;
+
+// Only the packaged widget embeds /tizen-player. Its file: origin may be opaque.
+export const tizenBridge = String.raw`
+  if(window.parent!==window){
+    tizenParent=window.parent;
+    // The widget hides the frame until ready. The first key can beat the next paint.
+    var focusHome=function(){
+      if(!frame&&!panelOpen&&!menuOpen()&&keys.hidden&&!visualsOn&&document.activeElement===document.body)focus(q);
+    };
+    window.addEventListener('message',function(event){
+      if(event.source!==tizenParent||(event.origin!=='null'&&event.origin!=='file://'))return;
+      var data=event.data;
+      if(!data||(data.type!=='keydown'&&data.type!=='keyup')||typeof data.repeat!=='boolean')return;
+      if([13,37,38,39,40,10009,415,19,10252,10232,10233].indexOf(data.code)<0)return;
+      focusHome();
+      var key={keyCode:data.code,repeat:data.repeat,preventDefault:function(){},stopImmediatePropagation:function(){}};
+      if(data.type==='keydown')keyDown(key);
+      else keyUp(key);
+    },false);
+    // A file: target requires '*'. Send only fixed status strings to the parent.
+    tizenParent.postMessage('baronize:ready','*');
+    if(window.requestAnimationFrame)window.requestAnimationFrame(focusHome);
+  }
+`;
+
 export const remote = String.raw`
   var english=document.documentElement.lang==='en', q=el('q'), keys=el('keys'), menu=el('menu');
   var screens=['lookup','links','mine','users','info','coffee'], section=0, previous, panelOpen=false;
@@ -561,6 +588,11 @@ export const remote = String.raw`
   function command(k,e){
     var b=document.activeElement,back=k===27||k===10009||k===461||k===8||k===4;
     if(k===8&&b.tagName==='INPUT'&&!b.readOnly&&b.value)return;
+    if(tizenParent&&frame&&(k===10232||k===10233)){
+      e.preventDefault();
+      if(!e.repeat)skip(k===10232?-1:1);
+      return;
+    }
     if(frame&&(k===10252||k===415||k===19||k===179)){
       e.preventDefault();
       if(inVideo()&&!visualsOn&&tracks.hidden&&!menuOpen())reveal();
@@ -622,6 +654,7 @@ export const remote = String.raw`
       else if(panelOpen)dismissPanel();
       else if(section!==0)show(0);
       else if(section===0&&b!==q)q.focus();
+      else if(tizenParent)tizenParent.postMessage('baronize:exit','*');
       else openMenu();
       return;
     }

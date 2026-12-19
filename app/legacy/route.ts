@@ -2,7 +2,7 @@ import { iconPaths } from '../../lib/icons.ts';
 import { browserLocale, isLocale, type Locale } from '../../lib/locale.ts';
 import { legacyMarkup, legacyScript } from './locale.ts';
 import { analyticsId, analyticsMarkup } from '../../lib/analytics.ts';
-import { tvStyle, remote } from './tv.ts';
+import { tvStyle, remote, tizenBridge } from './tv.ts';
 import { visualScript } from './visual.ts';
 import { copyIconPath, escapeAttribute, siteDescription, siteTitle, siteUrl, socialImageAlt, socialImagePath } from '../../lib/site.ts';
 
@@ -31,7 +31,8 @@ function videoId(value: string) {
 
 // Static curves keep the TV idle while the player is paused.
 export function GET(request: Request) {
-  const params = new URL(request.url).searchParams;
+  const { pathname, searchParams: params } = new URL(request.url);
+  const tizen = pathname === '/tizen-player';
   const requested = params.get('lang');
   const locale = isLocale(requested) ? requested : browserLocale(request.headers.get('accept-language'));
   const t = (it: string, en: string) => locale === 'it' ? it : en;
@@ -43,7 +44,7 @@ export function GET(request: Request) {
   function languageHref(language: Locale) {
     const query = new URLSearchParams(params);
     query.set('lang', language);
-    return '/legacy?' + escapeAttribute(query.toString());
+    return (tizen ? '/tizen-player?' : '/legacy?') + escapeAttribute(query.toString());
   }
   const id = params.has('v') ? videoId((params.get('v') || '').trim()) : null;
   const value = (params.get('v') || '').trim();
@@ -168,14 +169,14 @@ export function GET(request: Request) {
       <p>Effetti ambientali simulati · Frecce per cambiare scena · OK per uscire da schermo intero</p>
     </div>
   </section>
-  ${scripted ? `<script nonce="${nonce}">${legacyScript(locale, client)}</script>` : ''}
-  ${analyticsMarkup(analyticsId(), nonce, locale, '/legacy')}
+  ${scripted ? `<script nonce="${nonce}">${legacyScript(locale, client(tizen))}</script>` : ''}
+  ${analyticsMarkup(analyticsId(), nonce, locale, pathname)}
   </body></html>`, {headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store',
     'Referrer-Policy':'strict-origin-when-cross-origin','X-Content-Type-Options':'nosniff','Content-Language':locale,'Vary':'Accept-Language'}});
 }
 
 // ES5 for the TV browser. The form above also works without client-side JS.
-const client = String.raw`
+const client = (tizen: boolean) => String.raw`
 (function(){
   function el(id){return document.getElementById(id);}
   function copyLink(value,button){
@@ -514,5 +515,6 @@ const client = String.raw`
   });
   show(el('invalid').hidden?0:1);
   if(frame)cinema();
+  ${tizen ? tizenBridge : ''}
 })();
 `;
