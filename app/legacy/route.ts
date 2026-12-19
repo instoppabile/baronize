@@ -84,6 +84,7 @@ export function GET(request: Request) {
   <style>${tvStyle}</style></head><body class="${id?'cinema':''}">
   <header><div class="brand"><img src="/icon.svg#on-dark" alt="">baronize</div></header>
   <aside id="menu" hidden><small>BARONIZE &nbsp; / &nbsp; TV</small>
+    <button id="goHome">Home</button>
     <button>${t('Cerca','Search')}</button><button>Link</button>
     <button>${t('La mia cronologia','My history')}</button>
     <button>${t('Cronologia utenti','User history')}</button>
@@ -121,7 +122,7 @@ export function GET(request: Request) {
     <nav><button id="prev">Precedente</button> <span id="page"></span> <button id="next">Successiva</button>
     <button id="refresh">Aggiorna</button></nav></section>
     <section id="info" hidden><h1>Baronize TV</h1><p>${description}</p>
-    <p>${t('OK mette in pausa o riprende. Su apre gli effetti, Sinistra e Destra li cambiano. Giù torna al video e un altro Giù apre la playlist. Dal video, Sinistra apre il menu e Destra apre la ricerca.','OK pauses or resumes. Up opens visuals, Left and Right change them. Down returns to video and another Down opens the playlist. During playback, Left opens the menu and Right opens search.')}</p>
+    <p>${t('OK mostra i controlli. Gi\u00f9 porta alla barra, poi alla playlist. Su apre gli effetti dai pulsanti. Supera il pulsante sinistro per il menu o quello destro per la ricerca. Home ferma il video.','OK shows controls. Down selects the timeline, then the playlist. Up from the buttons opens visuals. Move past the left button for the menu or the right button for search. Home stops playback.')}</p>
     <a href="${languageHref(locale==='it'?'en':'it')}">${t('English','Italiano')}</a></section>
     <section id="coffee" hidden><h1>Buy me a coffee</h1>
       <div id="methods"></div><div id="code" role="status"></div>
@@ -129,11 +130,28 @@ export function GET(request: Request) {
     </div>
   </main>
   <section id="watch" tabindex="-1" ${id?'':'hidden'}>
+    <div id="controls" hidden>
+      <div id="transport">
+        <button id="skipBack" aria-label="${t('Brano precedente','Previous track')}"><svg viewBox="0 0 24 24"><path d="M5 5h3v14H5zM19 5v14L9 12z"/></svg></button>
+        <button id="pausePlay" aria-label="Play"><svg viewBox="0 0 24 24"><path id="playIcon" d="M6 4v16l14-8z"/></svg></button>
+        <button id="skipForward" aria-label="${t('Brano successivo','Next track')}"><svg viewBox="0 0 24 24"><path d="M16 5h3v14h-3zM5 5v14l10-7z"/></svg></button>
+      </div>
+      <div id="timeline"><span id="elapsed">0:00</span>
+        <button id="seek" role="slider" aria-label="${t('Posizione','Position')}" aria-valuemin="0" aria-valuenow="0"><span><i id="progress"></i></span></button>
+        <span id="duration">0:00</span>
+      </div>
+    </div>
     <div id="slot">${id ? render`<iframe id="video" title="Video YouTube" allowfullscreen allow="autoplay; encrypted-media; fullscreen" referrerpolicy="strict-origin-when-cross-origin" src="${src}"></iframe>` : ''}</div>
     <div id="waiting" role="status" aria-label="${t('Caricamento video','Loading video')}" ${id&&scripted?'':'hidden'}></div>
     <div id="upNext" role="status" hidden><strong>${t('Prossima traccia','Up next')}</strong><span id="nextName"></span></div>
 <div id="status" role="status"></div></section>
-  <section id="tracks" hidden><strong id="position"></strong><div class="rail" id="songs"></div></section>
+  <section id="tracks" hidden><strong id="position"></strong>
+    <div id="mixRow">
+      <button id="mixPrev" aria-label="${t('Gruppo precedente','Previous group')}">‹</button>
+      <div class="rail" id="songs"></div>
+      <button id="mixNext" aria-label="${t('Gruppo successivo','Next group')}">›</button>
+    </div>
+  </section>
   <section id="visual" hidden>
     <div class="row"><button id="visualToggle" aria-expanded="false" aria-controls="stage"><svg class="ui-icon" width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 12h16"/><path class="vertical" d="M12 4v16"/></svg>Visualizer</button><span class="tag">AMBIENT / TV</span></div>
     <div id="stage" hidden>
@@ -283,6 +301,7 @@ const client = String.raw`
     }catch(e){waiting(false);player=null;ready=false;pendingPlay=false;el('status').textContent=english?'Player unavailable':'Player non disponibile';}
   }
   function start(){
+    firstPlay=true;
     waiting(true);
     transport(false);
     selected=frame.src.split('/embed/')[1].split('?')[0];
@@ -325,6 +344,8 @@ const client = String.raw`
   }
   function transport(state){
     playing=state;
+    if(state&&firstPlay){firstPlay=false;if(controls.hidden)reveal();}
+    if(!controls.hidden)paintControls();
     clearInterval(nextTimer);
     el('upNext').hidden=true;
     if(state&&list)nextTimer=setInterval(checkNext,500);
@@ -347,6 +368,7 @@ const client = String.raw`
     visualsOn=enabled;
     viz.video(!enabled);
     if(enabled||frame)el('watch').focus();
+    if(enabled)conceal();else if(frame)reveal();
   }
   // Fullscreen the document so the Baronize controls stay above the iframe.
   var root=document.documentElement, cinemaOwnsScreen=false, entering=false;
