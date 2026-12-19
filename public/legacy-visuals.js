@@ -1881,18 +1881,19 @@ function teslaPalette(seconds) {
         tone(PI, .85), tone(-.72, .46), tone(0, .83), tone(1.55, .9)
     ];
 }
-function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rhythm, onInitialColor) {
+function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rhythm, onInitialColor, limited) {
     var _a, _b, _c;
     if (onFailure === void 0) { onFailure = function () { }; }
     if (tv === void 0) { tv = false; }
+    if (limited === void 0) { limited = false; }
     var paused = initialPause;
     var hueTime = 0;
     var ctx = canvas.getContext('2d');
     if (!ctx)
         throw new Error('Canvas unavailable');
-    var pixels = [768 * 432, 960 * 540, 1280 * 720, 1920 * 1080];
-    var density = [.25, .45, .7, 1];
-    var quality = tv ? 2 : 3, slow = 0, fast = 0, stopped = false;
+    var pixels = limited ? [384 * 216, 512 * 288] : [768 * 432, 960 * 540, 1280 * 720, 1920 * 1080];
+    var density = limited ? [.10, .16] : [.25, .45, .7, 1];
+    var quality = limited ? 1 : tv ? 2 : 3, slow = 0, fast = 0, stopped = false;
     var renderer = rendererIds[index];
     var scene = renderer - 2;
     var extra = extraScenes[renderer - originals.length];
@@ -1912,7 +1913,7 @@ function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rh
     var reduced = typeof matchMedia === 'undefined' ? null : matchMedia('(prefers-reduced-motion: reduce)');
     var painted = false;
     var w = 0, h = 0, frame = 0, last = 0, age = 0, t = 0, lowLevel = 0, midLevel = 0, highLevel = 0, visible = true;
-    var stars = Array.from({ length: 540 }, function (_, i) { return [i * 2.39996, Math.random(), Math.random()]; });
+    var stars = Array.from({ length: limited ? 100 : 540 }, function (_, i) { return [i * 2.39996, Math.random(), Math.random()]; });
     function band(lo, hi, hz) {
         var start = Math.floor(lo / hz), end = min(bins.length, Math.ceil(hi / hz));
         var sum = 0;
@@ -1940,10 +1941,10 @@ function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rh
         if (!still)
             frame = requestAnimationFrame(draw);
         var elapsed = now - last;
-        if (!still && elapsed < (tv ? [48, 39, 32, 15][quality] : meter || playing() ? 15 : 32))
+        if (!still && last && elapsed < (limited ? [80, 62][quality] : tv ? [48, 39, 32, 15][quality] : meter || playing() ? 15 : 32))
             return;
         if (!still && last && !document.hidden) {
-            slow = elapsed > (tv && quality > 0 ? [100, 80, 60, 30][quality] : 125) ? slow + 1 : 0;
+            slow = elapsed > (limited ? (quality ? 125 : 190) : tv && quality > 0 ? [100, 80, 60, 30][quality] : 125) ? slow + 1 : 0;
             fast = elapsed < [57, 54, 38, 20][quality] ? fast + 1 : 0;
             if (slow >= 8) {
                 if (!tv || quality === 0)
@@ -1952,14 +1953,14 @@ function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rh
                 slow = fast = 0;
                 measure();
             }
-            else if (tv && quality < 3 && fast >= 300) {
+            else if (tv && !limited && quality < 3 && fast >= 300) {
                 quality++;
                 slow = fast = 0;
                 measure();
             }
         }
         var sync = meter ? null : rhythm === null || rhythm === void 0 ? void 0 : rhythm();
-        var dt = sync && !sync.running ? 0 : min(.05, (now - last) / 1000);
+        var dt = sync && !sync.running ? 0 : min(limited ? .12 : .05, (now - last) / 1000);
         var colors = scene === 10 ? teslaPalette(hueTime) : warpPalette ? warpPalette(still ? 0 : dt) : palettes[max(0, scene)];
         last = now;
         age += dt;
@@ -1988,7 +1989,8 @@ function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rh
             hueTime += dt;
         var haloState = haloLight ? haloLight(still ? 0 : dt) : null;
         var hue = (extra === null || extra === void 0 ? void 0 : extra.name) === 'Phantom Gallop' ? hueTime * 6 : haloState ? haloState.hue : scene === 10 || extra || warpPalette || travel || school || scene === 1 ? 0 : hueDrift.degrees * sin(tau * hueTime / hueDrift.seconds);
-        canvas.style.filter = "hue-rotate(".concat(hue.toFixed(2), "deg)");
+        if (!limited)
+            canvas.style.filter = "hue-rotate(".concat(hue.toFixed(2), "deg)");
         ctx.setTransform(canvas.width / w, 0, 0, canvas.height / h, canvas.width / 2, canvas.height / 2);
         ctx.globalCompositeOperation = 'source-over';
         ctx.fillStyle = '#04050b';
@@ -2036,7 +2038,7 @@ function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rh
             return;
         }
         if (scene !== 10)
-            for (var i = 0; i < stars.length * density[quality]; i++) {
+            for (var i = 0; i < min(stars.length, 540 * density[quality]); i++) {
                 var _b = stars[i], a = _b[0], d = _b[1], s = _b[2];
                 var depth = (d + t * (scene === 2 ? .18 : .023)) % 1;
                 var distance = depth * depth * Math.hypot(w, h) * .55 + min(w, h) * .1;
@@ -2111,6 +2113,11 @@ function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rh
         painted = false;
         w = canvas.clientWidth;
         h = canvas.clientHeight;
+        if (limited) {
+            var ratio = min(1, 640 / max(w, 1), 360 / max(h, 1));
+            w = Math.round(w * ratio);
+            h = Math.round(h * ratio);
+        }
         top = head ? head.offsetTop + head.offsetHeight + 12 : tv ? 0 : 65;
         bottom = controls ? h - controls.offsetTop + 12 : tv ? 0 : 76;
         var scale = min(window.devicePixelRatio || 1, 1.75, Math.sqrt((tv ? pixels[quality] : 2400000) / max(1, w * h)));
@@ -2128,8 +2135,8 @@ function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rh
             fail();
         }
     }
-    var resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resizeCanvas);
-    var visibility = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(function (_a) {
+    var resize = limited || typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resizeCanvas);
+    var visibility = limited || typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(function (_a) {
         var entry = _a[0];
         visible = entry.isIntersecting;
         refresh();
@@ -2185,7 +2192,9 @@ function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rh
     };
 }
 function createNebula(width, density) {
-    var grid = Float32Array.from({ length: 65536 }, function () { return Math.random() - .5; });
+    var grid = new Float32Array(65536);
+    for (var i = 0; i < grid.length; i++)
+        grid[i] = Math.random() - .5;
     function noise(x, y) {
         var i = Math.floor(x), j = Math.floor(y);
         var u = x - i, v = y - j;
@@ -2975,7 +2984,8 @@ function drawScene(c, scene, w, h, t, bass, mid, high, p, bins, medusaHue) {
     else {
         var pulse = .5 + .5 * sin(t * 2.4);
         glow(0, 0, 1.95, p[11], .32 + bass * .2);
-        var _k = c.getTransform(), sx = _k.a, sy = _k.d, cx = _k.e, cy = _k.f;
+        var _k = typeof c.getTransform === 'function' ? c.getTransform() :
+            { a: c.canvas.width / w, d: c.canvas.height / h, e: c.canvas.width / 2, f: c.canvas.height / 2 }, sx = _k.a, sy = _k.d, cx = _k.e, cy = _k.f;
         var arcs = Array.from({ length: 4 }, function (_, j) {
             var seed = j * 2.37, phase = t * .94 + seed;
             var angle = j * PI / 2 + t * .19 + .38 * sin(phase) + .12 * cos(seed + t * .51);

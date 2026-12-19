@@ -82,12 +82,13 @@ export function GET(request: Request) {
   <meta name="twitter:image:alt" content="${imageAlt}">
 
   <style>${tvStyle}</style></head><body class="${id?'cinema':''}">
-  <header><div><img src="/icon.svg#on-dark" alt="">baronize</div></header>
+  <header><div class="brand"><img src="/icon.svg#on-dark" alt="">baronize</div></header>
   <aside id="menu" hidden><small>BARONIZE &nbsp; / &nbsp; TV</small>
     <button>${t('Cerca','Search')}</button><button>Link</button>
     <button>${t('La mia cronologia','My history')}</button>
     <button>${t('Cronologia utenti','User history')}</button>
     <button>Info</button><button>Buy me a coffee</button>
+    <div class="brand" aria-hidden="true"><img src="/icon.svg#on-dark" alt="">baronize</div>
   </aside>
   <div id="keys" hidden></div>
   <main>

@@ -7,11 +7,12 @@ button,input,a,select{font:inherit;color:inherit;background:#262832;border:0;bor
 button:disabled{opacity:.35}
 :focus{outline:.29vw solid #ffdc26;outline-offset:.26vw}
 button:focus,a:focus,select:focus,.chosen{background:#ffdc26;color:#111}
-header{display:flex;align-items:center}
-header{position:absolute;left:7%;top:5%;font-weight:bold;font-size:2.4vw;letter-spacing:-.12vw}
-header img{width:3.3vw;vertical-align:middle;margin-right:.65vw}
+header{position:absolute;left:7%;top:4vh}
+.brand{display:flex;align-items:center;font:bold 3.1vw/1 Arial;letter-spacing:-.05em}
+.brand img{width:1.35em;height:1.35em;margin-right:.25em}
+aside .brand{position:absolute;bottom:5vh;left:3vw;font-size:2.4vw}
 aside small{font-size:1.25vw;color:#bbbfcf;letter-spacing:.03vw}
-main{position:absolute;left:7%;right:7%;top:17%}
+main{position:absolute;left:7%;right:7%;top:18vh;bottom:2vh}
 h1{font-size:3.35vw;margin:0 0 2vw;letter-spacing:-.14vw}
 h1:after{content:'.';color:#ffdc26}
 form{display:flex;align-items:center}
@@ -69,20 +70,25 @@ html.tvRemote,html.tvRemote *{cursor:none!important}
 #info a{display:inline-block}
 #myVideos:focus{border-radius:.7vw}
 #homeVideos,.browse h1,.browse #results,.browse #suggest:empty{display:none}
-.browse #homeVideos{display:block}
+.browse,.browse #homeVideos{display:flex;flex-direction:column}
+.browse{height:100%}
+.browse #searchArea,#homeVideos h2{flex:none}
+.browse #homeVideos,#homeVideos .rail{flex:1 1 0;min-height:0}
 #homeVideos h2{font-size:1.65vw;line-height:2vw;letter-spacing:-.04vw;margin:1.6vh 0 0}
 #homeVideos h2:before{content:'';display:inline-block;background:#ffdc26;width:.35vw;height:1.25vw;margin-right:.7vw;border-radius:.2vw}
 #homeVideos .rail{font-size:1.2vw;color:#bbbfcf}
-#homeVideos .card{flex-basis:16vw;margin-right:1.5vw;background:transparent;color:#eeeef6}
+#homeVideos .card{height:100%;flex-basis:16vw;margin-right:1.5vw;background:transparent;color:#eeeef6}
 #homeVideos .card:focus{background:#ffdc26;color:#111;transform:translateY(-.15vw)}
 #homeVideos .more{background:#262832;text-align:center;font:bold 1.35vw Arial}
-#homeVideos img,#homeVideos .more{height:15vh;border-radius:.75vw}
+/* Reserve two title lines and their margins below each thumbnail. */
+#homeVideos img,#homeVideos .more{height:calc(100% - 3.7vw);border-radius:.75vw}
 #homeVideos span{font:bold 1.2vw/1.4vw Arial;height:2.8vw;margin:.55vw .45vw .35vw}
 .browse #suggest{margin-top:.4vw;margin-bottom:0}
 @media(min-aspect-ratio: 19/10){
-  main{top:13%}h1{font-size:2.5vw;margin-bottom:1vw}
+  header .brand{font-size:5.4vh}
+  aside button,aside a{padding:1.8vh}
+  h1{font-size:2.5vw;margin-bottom:1vw}
   #suggest{margin-top:0;margin-bottom:0}
-  #homeVideos img,#homeVideos .more{height:11vh}
 }
 p{line-height:1.6;max-width:65vw}
 `;

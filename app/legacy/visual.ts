@@ -24,9 +24,11 @@ function createVisual(){
   function init(){
     if(ctx)return true;
     try{ctx=canvas.getContext('2d',{alpha:false});}catch(e){}
+    if(!ctx)ctx=canvas.getContext('2d');
     if(!ctx)return false;
+    ctx.scale(canvas.width/W,canvas.height/H);
     for(i=0;i<64;i++)peaks.push(0);
-    for(i=0;i<210;i++){
+    for(i=0;i<96;i++){
       var a=Math.random()*tau;
       stars.push([cos(a),sin(a),Math.random(),Math.random()]);
     }
@@ -62,9 +64,9 @@ function createVisual(){
     ctx.fillStyle='#20253c';
     for(var k=1;k<10;k++)ctx.fillRect(0,k*42,W,1);
     for(k=1;k<25;k++)ctx.fillRect(k*32,0,1,H);
-    for(var j=4;j>=0;j--){
+    for(var j=2;j>=0;j--){
       ctx.beginPath();ctx.moveTo(0,H);
-      for(var n=0;n<=256;n++){
+      for(var n=0;n<=256;n+=2){
         var x=n/256,z=level(x+j*.015),noise=sin(n*4.9+t*8)*sin(n*1.25-t*5);
         var y=361-325*z+noise*32+sin(n*.66+t*9)*11-j*12;
         ctx.lineTo(n*3,y);
@@ -84,10 +86,10 @@ function createVisual(){
     var hue=(t*8)%360;
     if(warp){
       ctx.rotate(t*.17);
-      for(var n=0;n<27;n++){
-        var f=(distance+n/27)%1,r=12+510*f*f*f;
+      for(var n=0;n<16;n++){
+        var f=(distance+n/16)%1,r=12+510*f*f*f;
         ctx.beginPath();
-        for(var s=0;s<=64;s++){
+        for(var s=0;s<=64;s+=2){
           var a=s*tau/64,rad=r*(1+.11*sin(5*a-6*f+t)+.05*cos(3*a+9*f));
           var x=rad*cos(a)+32*f*sin(7*f+t),y=rad*sin(a);
           if(!s)ctx.moveTo(x,y);else ctx.lineTo(x,y);
@@ -108,40 +110,121 @@ function createVisual(){
     ctx.restore();
   }
   function draw(dt){
-    var pulse=sample();
+    var pulse=null;
+    try{pulse=sample();}catch(ignore){rhythm=null;}
     if(pulse)dt*=pulse.running ? .65+1.6*Math.exp(-6*((pulse.beat%1+1)%1)):0;
     t+=dt*(paused ? 0.12:1);ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
     if(mode===0)eq(dt);else if(mode===1)spectral();else space(mode===2,dt*(paused ? 0.12:1));
   }
   var engine=null, shared=null, names=[], loading=false, failed=false;
+  var simple=['EQ','Spectral','Warp','Time Traveler'], generation=0, monitor=0;
+  var profile=/Tizen[ /][1-4](?:[.; )]|$)/i.test((window.navigator||{}).userAgent||'')?'limited':'full';
+  var blocked={}, misses=0, direction=1;
   function stop(){
-    if(engine){engine.destroy();engine=null;}
-    if(running){cancelAnimationFrame(running);running=0;}
+    generation++;
+    if(monitor){clearTimeout(monitor);monitor=0;}
+    var old=engine;engine=null;
+    if(old)try{old.destroy();}catch(ignore){}
+    if(running){clearTimeout(running);running=0;}
     last=0;
   }
-  function fail(){
-    failed=true;
-    stop();
-    failure.hidden=false;
-    if(stage.contains(document.activeElement))failure.focus();
+  function freshCanvas(){
+    var next=canvas.cloneNode(false);
+    next.width=512;next.height=288;
+    canvas.parentNode.replaceChild(next,canvas);
+    canvas=next;canvas.onclick=clickCanvas;
   }
-  function tick(now){
-    try{
-      if(!last||now-last>=39){draw(last?Math.min(.1,(now-last)/1000):0);last=now;}
-      running=requestAnimationFrame(tick);
-    }catch(e){fail();}
-  }
-  function ready(){
-    if(!loading)return;
-    loading=false;
-    shared=Array.from&&Math.hypot&&Math.log2&&Math.log10&&window.BaronVisuals;
-    if(window.BaronRhythm)rhythm=window.BaronRhythm();
-    names=shared?shared.scenes:['EQ','Spectral','Warp','Time Traveler'];
+  function catalog(list){
+    names=list;picker.textContent='';
     for(var j=0;j<names.length;j++){
       var option=document.createElement('option');
       option.textContent=(j<9?'0':'')+(j+1)+' / '+names[j];
       picker.appendChild(option);
     }
+  }
+  function fail(){
+    stop();
+    if(shared){
+      if(profile==='full'){
+        profile='limited';
+        choose(mode);
+        return;
+      }
+      blocked[mode]=true;
+      if(++misses<3){
+        for(var offset=1;offset<names.length;offset++){
+          var candidate=(mode+offset*direction+names.length)%names.length;
+          if(!blocked[candidate]){choose(candidate);return;}
+        }
+      }
+      profile='basic';
+      shared=null;
+      freshCanvas();
+      catalog(simple);
+      choose(0);
+      return;
+    }
+    failed=true;
+    failure.hidden=false;
+    if(stage.contains(document.activeElement))failure.focus();
+  }
+  function tick(){
+    try{
+      var now=Date.now();
+      draw(last?Math.max(0,Math.min(.12,(now-last)/1000)):0);
+      last=now;
+      running=setTimeout(tick,Math.max(10,55-(Date.now()-now)));
+    }catch(e){fail();}
+  }
+  // Sample a thumbnail only during startup. A canvas readback can be costly on TV.
+  function hasImage(){
+    if(!canvas.width||!canvas.height)return false;
+    try{
+      var probe=document.createElement('canvas');
+      probe.width=32;probe.height=18;
+      var c=probe.getContext('2d');
+      c.drawImage(canvas,0,0,32,18);
+      var pixels=c.getImageData(0,0,32,18).data;
+      for(var j=4;j<pixels.length;j+=4){
+        if(Math.abs(pixels[j]-pixels[0])+Math.abs(pixels[j+1]-pixels[1])+Math.abs(pixels[j+2]-pixels[2])>8)return true;
+      }
+      return false;
+    }catch(ignore){return true;}
+  }
+  function modern(){
+    var id=generation, frames=0, blanks=0, visible=false;
+    function broken(){if(id===generation)fail();}
+    function check(){
+      if(id!==generation)return;
+      if(document.hidden||stage.hidden||videoFull)return;
+      if(!paused){
+        if(!visible)visible=hasImage();
+        if(!visible&&++blanks>=2)return broken();
+        var still=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if(!frames&&!still)return broken();
+        if(visible)misses=0;
+      }
+      frames=0;
+      monitor=setTimeout(check,2000);
+    }
+    var instance=shared.animate(canvas,mode,function(){return null;},function(){return !paused;},false,broken,true,function(){
+      frames++;return sample();
+    },undefined,profile==='limited');
+    if(id!==generation){
+      if(instance)try{instance.destroy();}catch(ignore){}
+      return;
+    }
+    engine=instance;
+    monitor=setTimeout(check,2000);
+  }
+  function ready(){
+    if(!loading)return;
+    loading=false;
+    shared=Array.from&&Math.hypot&&Math.log2&&Math.log10&&window.BaronVisuals;
+    if(!shared||!shared.scenes||!shared.scenes.length||typeof shared.animate!=='function')shared=null;
+    try{if(window.BaronRhythm)rhythm=window.BaronRhythm();}catch(ignore){}
+    if(!shared){profile='basic';freshCanvas();}
+    catalog(shared?shared.scenes:simple);
     choose(mode);
   }
   function load(){
@@ -150,40 +233,41 @@ function createVisual(){
     var script=document.createElement('script');
     script.src='/legacy-visuals.js';
     script.onload=script.onerror=ready;
-    document.head.appendChild(script);
-    setTimeout(ready,8000);
+    try{document.head.appendChild(script);}catch(ignore){ready();return;}
+    setTimeout(ready,4000);
   }
   function sync(){
     stop();
     if(stage.hidden||document.hidden||videoFull||failed)return;
     try{
       if(!names.length){load();return;}
-      if(shared){
-        engine=shared.animate(canvas,mode,function(){return null;},function(){return !paused;},false,fail,true,sample);
-      }else if(init())running=requestAnimationFrame(tick);
+      if(shared)modern();
+      else if(init())tick();
       else fail();
     }catch(e){fail();}
   }
   function choose(n){
     if(!names.length)return;
     stop();
-    if(shared){
-      // A fresh context also recovers from a lost canvas or an unbalanced save().
-      var next=canvas.cloneNode(false);
-      canvas.parentNode.replaceChild(next,canvas);
-      canvas=next;
-      canvas.onclick=clickCanvas;
-    }
+    if(shared)freshCanvas();
     failed=false;failure.hidden=true;
     mode=(n+names.length)%names.length;
+    canvas.setAttribute('data-profile',profile);
     picker.selectedIndex=mode;
     canvas.setAttribute('aria-label',names[mode]+' - Ambient');
     sync();
     if(active)canvas.focus();
   }
   picker.onchange=function(){choose(picker.selectedIndex);};
-  el('scenePrev').onclick=function(){choose(mode-1);};
-  el('sceneNext').onclick=function(){choose(mode+1);};
+  function change(step){
+    direction=step;
+    for(var j=1;j<=names.length;j++){
+      var target=(mode+j*step+names.length)%names.length;
+      if(!shared||!blocked[target]){choose(target);return;}
+    }
+  }
+  el('scenePrev').onclick=function(){change(-1);};
+  el('sceneNext').onclick=function(){change(1);};
   failure.onclick=function(){choose(mode+1);if(!active)picker.focus();};
   open.onclick=function(){
     stage.hidden=!stage.hidden;
@@ -198,7 +282,7 @@ function createVisual(){
     if(leave&&(document.fullscreenElement||document.webkitFullscreenElement)===stage){
       try{leave.call(document);}catch(e){}
     }
-    if(engine)engine.resize();
+    if(engine&&engine.resize)engine.resize();
     wide.focus();
   }
   function changed(){
