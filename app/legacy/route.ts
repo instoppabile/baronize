@@ -131,6 +131,7 @@ export function GET(request: Request) {
   <section id="watch" tabindex="-1" ${id?'':'hidden'}>
     <div id="slot">${id ? render`<iframe id="video" title="Video YouTube" allowfullscreen allow="autoplay; encrypted-media; fullscreen" referrerpolicy="strict-origin-when-cross-origin" src="${src}"></iframe>` : ''}</div>
     <div id="waiting" role="status" aria-label="${t('Caricamento video','Loading video')}" ${id&&scripted?'':'hidden'}></div>
+    <div id="upNext" role="status" hidden><strong>${t('Prossima traccia','Up next')}</strong><span id="nextName"></span></div>
 <div id="status" role="status"></div></section>
   <section id="tracks" hidden><strong id="position"></strong><div class="rail" id="songs"></div></section>
   <section id="visual" hidden>
@@ -303,7 +304,31 @@ const client = String.raw`
   }
 
   var playing=false, visualsOn=false;
-  function transport(state){playing=state;}
+  var nextTimer,nextId='',nextLabel='';
+  function checkNext(){
+    var toast=el('upNext');
+    try{
+      var left=player.getDuration()-player.getCurrentTime();
+      if(!(left>0&&left<=25)||player.getPlayerState()!==1){toast.hidden=true;return;}
+      queueState();
+      var id=trackIndex>=0?songs[trackIndex+1]:'';
+      if(id!==nextId){
+        nextId=id;
+        nextLabel='';
+        if(id)request('titles?ids='+encodeURIComponent(id),null,function(err,data){
+          if(nextId===id)nextLabel=(!err&&((data.upcoming&&data.upcoming[id])||(data.titles&&data.titles[id])))||titles[id]||'';
+        });
+      }
+      toast.hidden=left>10||!nextLabel;
+      if(!toast.hidden&&el('nextName').textContent!==nextLabel)el('nextName').textContent=nextLabel;
+    }catch(e){toast.hidden=true;}
+  }
+  function transport(state){
+    playing=state;
+    clearInterval(nextTimer);
+    el('upNext').hidden=true;
+    if(state&&list)nextTimer=setInterval(checkNext,500);
+  }
   function togglePlayback(){
     if(!frame)return;
     if(!ready){
@@ -315,12 +340,13 @@ const client = String.raw`
   }
 
   function setVisuals(enabled){
+    if(!frame&&!enabled&&!el('stage').hidden)el('visualToggle').click();
     if(enabled&&el('stage').hidden)el('visualToggle').click();
     enabled=enabled&&!el('stage').hidden;
-    document.body.className=enabled?'cinema split':'cinema';
+    document.body.className=enabled?'cinema split':frame?'cinema':'';
     visualsOn=enabled;
     viz.video(!enabled);
-    el('watch').focus();
+    if(enabled||frame)el('watch').focus();
   }
   // Fullscreen the document so the Baronize controls stay above the iframe.
   var root=document.documentElement, cinemaOwnsScreen=false, entering=false;

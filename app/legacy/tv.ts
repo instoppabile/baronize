@@ -5,8 +5,8 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#090a0d;col
 body{background:radial-gradient(ellipse at 90% 0%,#202039,transparent 56%),#0a0a0f}
 button,input,a,select{font:inherit;color:inherit;background:#262832;border:0;border-radius:.75vw;padding:.85vw 1.25vw;text-decoration:none}
 button:disabled{opacity:.35}
-:focus{outline:.29vw solid #ffdc26;outline-offset:.26vw}
-button:focus,a:focus,select:focus,.chosen{background:#ffdc26;color:#111}
+:focus{outline:.29vw solid #d5fb75;outline-offset:.26vw}
+button:focus,a:focus,select:focus,.chosen{background:#d5fb75;color:#111}
 header{position:absolute;left:7%;top:4vh}
 .brand{display:flex;align-items:center;font:bold 3.1vw/1 Arial;letter-spacing:-.05em}
 .brand img{width:1.35em;height:1.35em;margin-right:.25em}
@@ -14,16 +14,16 @@ aside .brand{position:absolute;bottom:5vh;left:3vw;font-size:2.4vw}
 aside small{font-size:1.25vw;color:#bbbfcf;letter-spacing:.03vw}
 main{position:absolute;left:7%;right:7%;top:18vh;bottom:2vh}
 h1{font-size:3.35vw;margin:0 0 2vw;letter-spacing:-.14vw}
-h1:after{content:'.';color:#ffdc26}
+h1:after{content:'.';color:#d5fb75}
 form{display:flex;align-items:center}
 input{flex:1;min-width:0;background:#191b24;font-size:2vw;padding:1.3vw 1.6vw}
 form input,form button{height:4.9vw;border-radius:2.5vw}
 form input{padding:0 2vw;background:#1a1b25}
 form button{margin-left:1.25vw;min-width:4.9vw}
-form :focus{box-shadow:0 0 2vw rgba(255,220,38,.16)}
+form :focus{box-shadow:0 0 2vw rgba(213,251,117,.16)}
 #search input,#find{height:5.7vw;font-size:2.25vw;border-radius:3vw}
 #find{min-width:15vw}
-form .go{background:#ffdc26;color:#111;font-weight:bold}
+form .go{background:#d5fb75;color:#111;font-weight:bold}
 #suggest{position:relative;white-space:nowrap;overflow:hidden;padding:.7vw;margin:.65vw -.7vw;height:4.7vw}
 #suggest button{max-width:26vw;overflow:hidden;text-overflow:ellipsis;margin-right:1vw}
 .rail{display:flex;overflow:hidden;position:relative;margin:0 -.8vw;padding:.8vw;align-items:flex-start}
@@ -33,7 +33,7 @@ form .go{background:#ffdc26;color:#111;font-weight:bold}
 nav{margin-top:2vw}nav span{margin:0 2vw}
 aside,#keys,#tracks,#status{position:fixed;z-index:5}
 #waiting{position:fixed;inset:0;top:0;left:0;width:100%;height:100%;z-index:2;background:rgba(5,6,10,.65);display:flex;align-items:center;justify-content:center;pointer-events:none}
-#waiting:after{content:'';width:4vw;height:4vw;border:.42vw solid rgba(255,255,255,.25);border-top-color:#ffdc26;border-radius:50%;animation:tvSpin .8s linear infinite}
+#waiting:after{content:'';width:4vw;height:4vw;border:.42vw solid rgba(255,255,255,.25);border-top-color:#d5fb75;border-radius:50%;animation:tvSpin .8s linear infinite}
 @keyframes tvSpin{to{transform:rotate(360deg)}}
 #overlay{display:flex;position:fixed;top:0;left:0;right:0;bottom:0;padding:0 7%;align-items:center;background:rgba(5,6,12,.82);z-index:7}
 #overlay>section{width:100%;min-width:0}
@@ -46,11 +46,15 @@ aside,#keys,#tracks,#status{position:fixed;z-index:5}
 #coffee{text-align:center}
 #coffee h1{font-size:2.5vw;margin-bottom:1vw}
 #methods button{font-size:1.28vw;margin:0 .35vw}
-#methods [aria-pressed=true]{box-shadow:inset 0 0 0 .16vw #ffdc26}
+#methods [aria-pressed=true]{box-shadow:inset 0 0 0 .16vw #d5fb75}
 #code{margin:2vh auto 0;height:48vh}
 #code img{height:100%;background:white;border-radius:1vw}
 .cinema #home{display:none}
 #keys:not([hidden]){z-index:9}
+#upNext{position:fixed;right:3vw;bottom:4vh;z-index:3;pointer-events:none;max-width:29vw;padding:.8vw 1.1vw;background:rgba(13,15,19,.93);border:1px solid rgba(255,255,255,.16);border-radius:.8vw;font:bold 1.3vw/1.3 Arial,sans-serif}
+#upNext strong{display:block;color:#d5fb75;font-size:.75em;letter-spacing:.1em;text-transform:uppercase;margin-bottom:.3em}
+#upNext span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;max-height:2.6em;overflow:hidden;word-wrap:break-word}
+.panel #upNext{display:none}
 #watch:focus{outline:none}
 aside{z-index:8;top:0;bottom:0;left:0;width:30%;padding:5vh 3vw;background:#13141b;box-shadow:0 0 0 100vw rgba(0,0,0,.68)}
 aside button,aside a{display:block;width:100%;text-align:left;margin:1.6vh 0;padding:1.2vw}
@@ -75,10 +79,10 @@ html.tvRemote,html.tvRemote *{cursor:none!important}
 .browse #searchArea,#homeVideos h2{flex:none}
 .browse #homeVideos,#homeVideos .rail{flex:1 1 0;min-height:0}
 #homeVideos h2{font-size:1.65vw;line-height:2vw;letter-spacing:-.04vw;margin:1.6vh 0 0}
-#homeVideos h2:before{content:'';display:inline-block;background:#ffdc26;width:.35vw;height:1.25vw;margin-right:.7vw;border-radius:.2vw}
+#homeVideos h2:before{content:'';display:inline-block;background:#d5fb75;width:.35vw;height:1.25vw;margin-right:.7vw;border-radius:.2vw}
 #homeVideos .rail{font-size:1.2vw;color:#bbbfcf}
 #homeVideos .card{height:100%;flex-basis:16vw;margin-right:1.5vw;background:transparent;color:#eeeef6}
-#homeVideos .card:focus{background:#ffdc26;color:#111;transform:translateY(-.15vw)}
+#homeVideos .card:focus{background:#d5fb75;color:#111;transform:translateY(-.15vw)}
 #homeVideos .more{background:#262832;text-align:center;font:bold 1.35vw Arial}
 /* Reserve two title lines and their margins below each thumbnail. */
 #homeVideos img,#homeVideos .more{height:calc(100% - 3.7vw);border-radius:.75vw}
@@ -110,7 +114,7 @@ export const tvInput = String.raw`
       if(repeating&&(now<held[k]||(e.repeat&&inVideo()&&!menuOpen()&&(k===38||k===40)))){
         e.preventDefault();e.stopImmediatePropagation();return;
       }
-      held[k]=now+(repeating?75:240);
+      held[k]=now+(repeating?120:240);
     }
     command(k,e);
   },true);
@@ -160,7 +164,7 @@ export const tvInput = String.raw`
     dx=dy=0;
     var repeat=direction===lastDirection;
     if(repeat&&(now<nextStep||(inVideo()&&!menuOpen()&&(direction===38||direction===40))))return;
-    lastDirection=direction;nextStep=now+(repeat?75:240);
+    lastDirection=direction;nextStep=now+(repeat?120:240);
     command(direction,e);
   },true);
   window.addEventListener('mousedown',function(e){
@@ -192,13 +196,14 @@ export const remote = String.raw`
   }
   function focus(b){
     if(!b||!b.offsetWidth||b.disabled)return false;
-    b.focus();
     var box=b.parentNode;
     if(box.className==='rail'||box.id==='suggest'){
       var margin=Math.ceil(box.clientWidth*.009);
       var left=b.offsetLeft-margin,right=b.offsetLeft+b.offsetWidth+margin;
-      box.scrollLeft=Math.max(0,Math.min(left,Math.max(box.scrollLeft,right-box.clientWidth)));
+      var scroll=Math.max(0,Math.min(left,Math.max(box.scrollLeft,right-box.clientWidth)));
+      if(scroll!==box.scrollLeft)box.scrollLeft=scroll;
     }
+    b.focus();
     return true;
   }
   var closePanel=el('closePanel'), tipRequest=0, homeFocus;
@@ -446,6 +451,11 @@ export const remote = String.raw`
       else if(k!==37)navigate(buttons(menu).map(function(x){return [x];}),b,k);
       return;
     }
+    if(!frame&&visualsOn){
+      if(back||k===40){setVisuals(false);show(0);}
+      else if(k===37||k===39)el(k===37?'scenePrev':'sceneNext').click();
+      return;
+    }
     if(inVideo()){
       if(!tracks.hidden){
         if(back||k===38)hideTracks();
@@ -461,7 +471,7 @@ export const remote = String.raw`
       else if(k===37)openMenu();
       else if(k===39)show(0,1,true);
       else if(k===38)setVisuals(true);
-      else if(k===40)playlist();
+      else if(k===40&&playing)playlist();
       return;
     }
     if(back){
@@ -482,7 +492,14 @@ export const remote = String.raw`
 
     if(!keys.hidden){navigate(Array.prototype.map.call(keys.children,buttons),b,k);return;}
     if(b===el('myVideos')){show(0);return;}
-    if(!panelOpen&&(b===q||b===linkInput)&&k===38){keyboard(b);return;}
+    if(!panelOpen&&b===q){
+      if(k===38){setVisuals(true);return;}
+      if(k===39){show(0,1,true);return;}
+    }
+    if((k===37||k===39)&&b.parentNode&&b.parentNode.className==='rail'){
+      focus(k===37?b.previousElementSibling:b.nextElementSibling);
+      return;
+    }
     var rows=section===0?[buttons(el('search')),buttons(el('suggest')),buttons(el('results')),buttons(el('homeMine')),buttons(el('homeCommunity'))]:
       section===2||section===3?[buttons(el(section===2?'myVideos':'recent')),buttons(el(screens[section]).querySelector('nav'))]:
       [buttons(el(screens[section]))];

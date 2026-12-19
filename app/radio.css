@@ -21,3 +21,15 @@ main[data-screen] .radio-embed iframe {display:block}
 main[data-screen] .vision-head {pointer-events:auto}
 main[data-screen] .vision[data-idle=true] {pointer-events:auto;cursor:none}
 .vision[data-idle=true] :is(.vision-head,.vision-bottom) {visibility:hidden;pointer-events:none}
+
+.radio-stage {position:relative}
+.up-next {
+  position:absolute;right:12px;bottom:12px;pointer-events:none;
+  width:fit-content;max-width:min(65%,22em);padding:.7em 1em;
+  background:rgba(13,15,19,.93);color:white;border:1px solid #ffffff26;
+  border-radius:12px;box-shadow:0 4px 20px #0004;text-align:left;
+  font-size:clamp(12px,1vw,15px);line-height:1.3;font-weight:600;
+}
+.up-next strong {display:block;color:#d5fb75;font-size:.75em;text-transform:uppercase;letter-spacing:.1em;margin-bottom:.3em}
+.up-next span {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+main[data-screen] .up-next {position:fixed;visibility:visible;z-index:10000;right:2vw;bottom:3vh;font-size:clamp(14px,1.1vw,24px)}
