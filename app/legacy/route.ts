@@ -55,6 +55,7 @@ export function GET(request: Request) {
   const nonce = request.headers.get('x-nonce') || '';
 
   const image = new URL(socialImagePath, siteUrl).href;
+  const scripted = /^[A-Za-z0-9+/]{22}==$/.test(nonce);
   const src = id ? 'https://www.youtube-nocookie.com/embed/' + id +
     '?autoplay=1&amp;controls=0&amp;playsinline=1&amp;enablejsapi=1&amp;origin=' +
     encodeURIComponent(new URL(request.url).origin) +
@@ -80,7 +81,7 @@ export function GET(request: Request) {
   <meta name="twitter:image" content="${image}">
   <meta name="twitter:image:alt" content="${imageAlt}">
 
-  <style>${tvStyle}</style></head><body>
+  <style>${tvStyle}</style></head><body class="${id?'cinema':''}">
   <header><div><img src="/icon.svg#on-dark" alt="">baronize</div></header>
   <aside id="menu" hidden><small>BARONIZE &nbsp; / &nbsp; TV</small>
     <button>${t('Cerca','Search')}</button><button>Link</button>
@@ -88,11 +89,12 @@ export function GET(request: Request) {
     <button>${t('Cronologia utenti','User history')}</button>
     <button>Info</button><a href="/tips?tv=1&amp;lang=${locale}">Buy me a coffee</a>
   </aside>
+  <div id="keys" hidden></div>
   <main>
     <section id="home" class="browse">
       <h1>${t('Cerca su YouTube','Search YouTube')}</h1>
       <form id="search"><input id="q" maxlength="120" placeholder="${t('Titolo o artista','Title or artist')}" autocomplete="off">
-      <button type="button" id="typeQ" aria-label="${t('Tastiera','Keyboard')}">⌨</button><button class="go" id="find">${t('Cerca','Search')}</button>
+      <button class="go" id="find">${t('Cerca','Search')}</button>
     </form>
       <div id="suggest"></div><div class="rail" id="results" aria-live="polite"></div>
       <div id="homeVideos">
@@ -104,7 +106,7 @@ export function GET(request: Request) {
     </section>
     <section id="links" hidden><h1>Link YouTube</h1>
       <form id="link"><input id="v" maxlength="2048" placeholder="Link o ID del video" value="${escapeAttribute(value)}">
-      <button type="button" id="typeV">⌨</button><button id="copyInput" type="button" title="Copia link YouTube">${copyIcon}</button>
+      <button id="copyInput" type="button" title="Copia link YouTube">${copyIcon}</button>
       <button class="go">Play</button></form>
       <p id="invalid" ${id===''?'':'hidden'}>Link non valido. Inserisci un video YouTube.</p><p id="copyStatus"></p>
     </section>
@@ -118,9 +120,9 @@ export function GET(request: Request) {
     <p>${t('OK mette in pausa o riprende. Su apre gli effetti, Sinistra e Destra li cambiano. Giù torna al video e un altro Giù apre la playlist. Sinistra dal video apre il menu.','OK pauses or resumes. Up opens visuals, Left and Right change them. Down returns to video and another Down opens the playlist. Left from video opens the menu.')}</p>
     <a href="${languageHref(locale==='it'?'en':'it')}">${t('English','Italiano')}</a></section>
   </main>
-  <div id="keys" hidden></div>
   <section id="watch" tabindex="-1" ${id?'':'hidden'}>
     <div id="slot">${id ? render`<iframe id="video" title="Video YouTube" allowfullscreen allow="autoplay; encrypted-media; fullscreen" referrerpolicy="strict-origin-when-cross-origin" src="${src}"></iframe>` : ''}</div>
+    <div id="waiting" role="status" aria-label="${t('Caricamento video','Loading video')}" ${id&&scripted?'':'hidden'}></div>
 <div id="status" role="status"></div></section>
   <section id="tracks" hidden><strong id="position"></strong><div class="rail" id="songs"></div></section>
   <section id="visual" hidden>
@@ -139,7 +141,7 @@ export function GET(request: Request) {
       <p>Effetti ambientali simulati · Frecce per cambiare scena · OK per uscire da schermo intero</p>
     </div>
   </section>
-  ${/^[A-Za-z0-9+/]{22}==$/.test(nonce) ? `<script nonce="${nonce}">${legacyScript(locale, client)}</script>` : ''}
+  ${scripted ? `<script nonce="${nonce}">${legacyScript(locale, client)}</script>` : ''}
   ${analyticsMarkup(analyticsId(), nonce, locale, '/legacy')}
   </body></html>`, {headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store',
     'Referrer-Policy':'strict-origin-when-cross-origin','X-Content-Type-Options':'nosniff','Content-Language':locale,'Vary':'Accept-Language'}});
@@ -219,6 +221,16 @@ const client = String.raw`
 
     songs=usable?items:[];
   }
+  var waitTimer;
+  function waiting(active){
+    clearTimeout(waitTimer);
+    el('waiting').hidden=!active;
+    if(active)el('status').textContent='';
+    if(active)waitTimer=setTimeout(function(){
+      el('waiting').hidden=true;
+      el('status').textContent=english?'Press OK to retry':'Premi OK per riprovare';
+    },15000);
+  }
   function attach(){
     var target=frame;
     if(!target||!window.YT||!YT.Player||player)return;
@@ -227,12 +239,14 @@ const client = String.raw`
         onReady:function(){
           if(frame!==target)return;
           ready=true;
+          if(player&&player.getPlayerState&&player.getPlayerState()===1){waiting(false);transport(true);}
           if(pendingPlay){pendingPlay=false;togglePlayback();}
           clearTimeout(probe);probe=setTimeout(queueState,2500);
         },
-        onAutoplayBlocked:function(){if(frame===target){transport(false);}},
+        onAutoplayBlocked:function(){if(frame===target){waiting(false);transport(false);el('status').textContent=english?'Press OK to play':'Premi OK per avviare';}},
         onStateChange:function(e){
           if(frame!==target)return;
+          waiting(e.data===3||e.data===-1);
           viz.state(e.data);clearTimeout(advance);
           if(e.data!==3)transport(e.data===1);
           if(e.data===1){
@@ -252,14 +266,15 @@ const client = String.raw`
         },
         onError:function(e){
           if(frame!==target)return;
-          transport(false);
+          waiting(false);transport(false);
           if(list&&e.data!==153){watch(selected,'',true);return;}
           el('status').textContent='Errore YouTube '+e.data+' · Prova un altro video.';
         }
       }});
-    }catch(e){player=null;ready=false;pendingPlay=false;}
+    }catch(e){waiting(false);player=null;ready=false;pendingPlay=false;el('status').textContent=english?'Player unavailable':'Player non disponibile';}
   }
   function start(){
+    waiting(true);
     transport(false);
     selected=frame.src.split('/embed/')[1].split('?')[0];
     list=(frame.src.match(/[?&]list=([\w-]+)/)||[])[1]||'';
@@ -274,7 +289,7 @@ const client = String.raw`
       loading=true;window.onYouTubeIframeAPIReady=function(){loading=false;attach();};
       var api=document.createElement('script');
       api.src='https://www.youtube.com/iframe_api';
-      api.onerror=function(){loading=false;pendingPlay=false;el('status').textContent=english?'Player unavailable':'Player non disponibile';};
+      api.onerror=function(){waiting(false);loading=false;pendingPlay=false;el('status').textContent=english?'Player unavailable':'Player non disponibile';};
       document.head.appendChild(api);
     }
   }
@@ -319,7 +334,7 @@ const client = String.raw`
       if(!frame)releaseScreen();
     }else if(cinemaOwnsScreen&&!screenElement()){
       cinemaOwnsScreen=false;
-      if(frame)leaveVideo();
+      // Leaving fullscreen must preserve playback and the current panel.
     }
   }
   function screenDenied(){entering=false;}
@@ -343,6 +358,7 @@ const client = String.raw`
   document.addEventListener('fullscreenerror',screenDenied);
   document.addEventListener('webkitfullscreenerror',screenDenied);
   function watch(id,raw,single,remember){
+    var keepPanel=single&&panelOpen,active=document.activeElement;
     var suffix=single?'':options(id,raw||'');
     resetPlayer();el('invalid').hidden=true;el('watch').hidden=false;
     frame=document.createElement('iframe');frame.id='video';frame.title='Video YouTube';
@@ -350,7 +366,9 @@ const client = String.raw`
     frame.setAttribute('allow','autoplay; encrypted-media; fullscreen');
     frame.setAttribute('referrerpolicy','strict-origin-when-cross-origin');
     frame.src='https://www.youtube-nocookie.com/embed/'+id+'?autoplay=1&controls=0&playsinline=1&enablejsapi=1&origin='+encodeURIComponent(location.protocol+'//'+location.host)+suffix;
-    el('slot').appendChild(frame);cinema();
+    el('slot').appendChild(frame);
+    if(keepPanel){document.body.className='cinema panel';start();focus(active);}
+    else cinema();
 
     if(single)return;
     var link=historyLink(id,suffix);
@@ -387,7 +405,7 @@ const client = String.raw`
     el('myNav').hidden=pages===1;
     el('myPage').textContent='Pagina '+myPage+' di '+pages;
     el('myPrev').disabled=myPage<=1;el('myNext').disabled=myPage>=pages;
-    if(section===2&&!frame)focus(el('myVideos').firstElementChild);
+    if(section===2&&!inVideo())focus(el('myVideos').firstElementChild);
   }
 
   ${remote}
@@ -400,7 +418,7 @@ const client = String.raw`
       current=data.page;renderCards(box,data.items,'Nessun video recente.');
       el('page').textContent='Pagina '+current+' di '+(data.pages||1);
       el('prev').disabled=current<=1;el('next').disabled=current>=data.pages;
-      if(section===3&&!menuOpen()&&!frame)focus(box.firstElementChild);
+      if(section===3&&!menuOpen()&&!inVideo())focus(box.firstElementChild);
     });
   }
   el('search').onsubmit=function(e){
@@ -417,7 +435,7 @@ const client = String.raw`
       rememberQuery(query);el('suggest').textContent='';
       renderCards(box,data.results,'Nessun risultato.');
       var first=box.querySelector('.card');
-      if(first && !frame && !menuOpen() && section===0 && keys.hidden)focus(first);
+      if(first && !inVideo() && !menuOpen() && section===0 && keys.hidden)focus(first);
     });
   };
   el('prev').onclick=function(){recent(current-1);};

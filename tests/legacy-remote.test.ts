@@ -11,15 +11,16 @@ test('TV: default pointer steering, held arrows, playlist boundaries, visuals an
     setAttribute?():void, onclick?:(point:Point)=>void, click?():void
   };
   type RemoteEvent = Partial<Point> & {
-    repeat?:boolean,key?:string, keyCode?:number, button?:number, isTrusted?:boolean,
+    movementX?:number,repeat?:boolean,key?:string, keyCode?:number, button?:number, isTrusted?:boolean,
     preventDefault():void, stopImmediatePropagation():void
   };
   type Listener = (event?:RemoteEvent)=>void;
   const nodes:Record<string,MockNode>={}, handlers:Record<string,Listener>={};
   const document={
+    pointerLockElement:null as object|null,
     activeElement:{id:''},
     documentElement:{lang:'it',classList:{add(){}}},
-    body:{appendChild(){},classList:{remove(){}}},
+    body:{className:"",appendChild(){},classList:{remove(){}}},
     createElement(){return {style:{}}}
   };
   function el(id:string):MockNode{
@@ -27,7 +28,7 @@ test('TV: default pointer steering, held arrows, playlist boundaries, visuals an
       focus(){document.activeElement=this},querySelectorAll(){return this.children}};
   }
   let clock=1000,playing=true,scene=0;
-  const sandbox={el,document,window:{addEventListener(k:string,f:Listener){handlers[k]=f}},linkInput:el('v'),
+  const sandbox={el,document,window:{innerWidth:1920,addEventListener(k:string,f:Listener){handlers[k]=f}},linkInput:el('v'),
     location:{search:''},visualsOn:false,Date:{now:()=>clock},setVisuals(on:boolean){ctx.visualsOn=on},togglePlayback(){playing=!playing},frame:null as object|null,clearTimeout(){},setTimeout(){},
     trackIndex:0,queueState(){ctx.songs=Array.from({length:21},(_,i)=>'song'+(i+1))}};
   el('search').children=[el('q')];
@@ -36,6 +37,7 @@ test('TV: default pointer steering, held arrows, playlist boundaries, visuals an
   el('homeCommunity').children=[el('community1')];
   el('menu').children=[el('searchPage'),el('linkPage')];
   el('links').children=[el('v')];
+  el('searchPage').click=()=>el('searchPage').onclick?.({clientX:0,clientY:0});
   el('linkPage').click=()=>el('linkPage').onclick?.({clientX:0,clientY:0});
   el('sceneNext').click=()=>scene++;
   el('scenePrev').click=()=>scene--;
@@ -94,15 +96,26 @@ test('TV: default pointer steering, held arrows, playlist boundaries, visuals an
   assert.ok(ctx.frame);
   press('ArrowLeft');
   press('ArrowDown');
-  Object.assign(ctx,{player:null,advance:0,probe:0});
-  ctx.viz={state(){},video(){}};
-  ctx.cinemaOwnsScreen=false;
+  const video=ctx.frame;
   press('Enter');
-  assert.equal(ctx.frame,null);
+  assert.equal(ctx.frame,video);
+  assert.equal(document.body.className,'cinema panel');
   assert.equal(document.activeElement.id,'v');
   press('ArrowLeft');
   assert.equal(el('menu').hidden,true);
   press('Escape');
+  assert.equal(document.activeElement.id,'watch');
+  press('ArrowLeft');
+  press('ArrowUp');
+  press('Enter');
+  assert.equal(document.activeElement.id,'q');
+  assert.equal(document.body.className,'cinema panel');
+  press('Escape');
+  assert.equal(document.body.className,'cinema');
+  assert.equal(ctx.frame,video);
+  assert.equal(playing,true);
+  ctx.frame=null;
+  ctx.show(0);
   const move=(clientX:number,clientY:number,dt=20)=>{
     clock+=dt;
     handlers.mousemove({clientX,clientY,preventDefault(){},stopImmediatePropagation(){}});
@@ -128,4 +141,24 @@ test('TV: default pointer steering, held arrows, playlist boundaries, visuals an
   el('mine1').click=()=>{clicked=true};
   handlers.click({button:0,isTrusted:true,preventDefault(){},stopImmediatePropagation(){}});
   assert.equal(clicked,true);
+  move(1900,110);
+  move(1919,110);
+  move(1919,110,120);
+  assert.equal(document.activeElement.id,'mine2');
+  move(1919,110,120);
+  move(1919,110,75);
+  assert.equal(document.activeElement.id,'mine4');
+  move(1918,110,10);
+  assert.equal(document.activeElement.id,'mine3');
+  handlers.blur();
+  move(0,110);
+  assert.equal(document.activeElement.id,'mine3');
+  move(1,110);
+  assert.equal(document.activeElement.id,'mine4');
+  document.pointerLockElement=document.documentElement;
+  for(const movementX of [-6,-6,6]){
+    clock+=250;
+    handlers.mousemove({clientX:1919,clientY:110,movementX,preventDefault(){},stopImmediatePropagation(){}});
+  }
+  assert.equal(document.activeElement.id,'mine3');
 });
