@@ -127,7 +127,11 @@ export const tvInput = String.raw`
   var codes={ArrowLeft:37,Left:37,ArrowRight:39,Right:39,ArrowUp:38,Up:38,
     ArrowDown:40,Down:40,Enter:13,Select:13,Back:10009,Escape:27,BrowserBack:10009};
   var held={}, tizenParent=null;
-  function remoteCode(e){return codes[e.key]||codes[e.code]||e.keyCode||e.which;}
+  function remoteCode(e){
+    var k=codes[e.key]||codes[e.code]||e.keyCode||e.which;
+    if(tizenParent&&(k===10182||e.key==='Exit'||e.key==='XF86Exit'||e.key==='Esc'))return 10009;
+    return k;
+  }
   function keyDown(e){
     var k=remoteCode(e);
     if(!k||e.isComposing)return;
@@ -170,7 +174,7 @@ export const tvInput = String.raw`
     document.addEventListener('webkitpointerlockchange',resetMotion,false);
   }
   window.addEventListener('mousemove',function(e){
-    if(pressTime)return;
+    if(tizenParent||pressTime)return;
     if(!controls.hidden&&!locked()&&e.target===seek&&document.activeElement===seek&&Math.abs(e.movementX)>Math.abs(e.movementY)){
       resetMotion();keepControls();return;
     }
@@ -199,15 +203,19 @@ export const tvInput = String.raw`
   },true);
   window.addEventListener('mousedown',function(e){
     if(e.button!==0)return;
-    pressTime=Date.now();e.preventDefault();
+    e.preventDefault();
+    if(!tizenParent)pressTime=Date.now();
   },true);
   var longPress=false;
   window.addEventListener('mouseup',function(){
+    if(tizenParent)return;
     longPress=!!pressTime&&Date.now()-pressTime>650;pressTime=0;
   },true);
   window.addEventListener('click',function(e){
     if(e.isTrusted===false||e.button!==0)return;
     e.preventDefault();e.stopImmediatePropagation();
+    // In the widget the remote owns focus. Every mouse click confirms that selection.
+    if(tizenParent){command(13,e);return;}
     if(!longPress&&!locked()&&!controls.hidden&&e.target===seek){
       var rect=seek.getBoundingClientRect();
       reveal(seek);moveTime(0,(e.clientX-rect.left)/rect.width);resetMotion();return;
