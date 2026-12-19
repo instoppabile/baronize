@@ -16,7 +16,7 @@ const openingColors:Record<string,string>={
   Nebula:'#909fb6', Eclipse:'#ffb454', Orrery:tone(40), Comet:tone(185),
   Pulsar:tone(246), Halo:'#00eaff', Cathedral:'#75dfdf', Mosaic:tone(14),
   Chrysalis:tone(95), Lace:tone(190), Papillon:'#ff4a96', Murmuration:'#88cfff',
-  Medusa:tone(174), Cheetah:tone(173), Opal:tone(165), Drops:tone(156),
+  Medusa:tone(174), Cheetah:tone(173), Opal:'#a6fbf3', Drops:tone(156),
   Kelp:tone(155), Tesla:'hsl(218,94%,66%)', Helix:'hsl(186,100%,60%)',
   Tesseract:'#c5ff57', Knot:tone(204), Parallax:tone(280), Roulette:tone(192),
   'Phantom Gallop':tone(174), 'Moiré':tone(196), Vortex:tone(28)

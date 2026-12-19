@@ -107,8 +107,8 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
   const bins = new Uint8Array(1024);
   const ambient = createAmbient();
   const drums={kick:0,snare:0,hat:0,bpm:120,beat:0};
-  const analyse=createMusic(extra?.name==='Monolith');
-  const haloLight=scene===0 ? createHaloCycle(onInitialColor) : null;
+  const analyse=createMusic(scene===0 || extra?.name==='Monolith');
+  const haloLight=scene===0 ? createHaloLight(onInitialColor) : null;
   const silkTint=scene===1 ? createSilkTint() : null;
   const school=scene===5 ? createSchool() : null;
   const nebula=scene===8 ? createNebula(tv?min(960,canvas.clientWidth):canvas.clientWidth,()=>density[quality]) : null;
@@ -170,8 +170,8 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
     if(!still) t+=dt*(music.speed+.34*lowLevel+(warpPalette ? .42*mid : 0))+intro*dt*3;
     // Shift the entire canvas at a steady pace, independent of the beat.
     if(!still) hueTime+=dt;
-    const haloState=haloLight ? haloLight(still?0:dt) : null;
-    const hue=extra?.name==='Phantom Gallop' ? hueTime*6 : haloState ? haloState.hue : scene===10 || extra || warpPalette || travel || school || scene===1 ? 0 : hueDrift.degrees*sin(tau*hueTime/hueDrift.seconds);
+    const haloState=haloLight;
+    const hue=extra?.name==='Phantom Gallop' ? hueTime*6 : haloState ? 0 : scene===10 || extra || warpPalette || travel || school || scene===1 ? 0 : hueDrift.degrees*sin(tau*hueTime/hueDrift.seconds);
     if(!limited)canvas.style.filter=`hue-rotate(${hue.toFixed(2)}deg)`;
     ctx.setTransform(canvas.width/w,0,0,canvas.height/h,canvas.width/2,canvas.height/2);
     ctx.globalCompositeOperation='source-over';
@@ -198,7 +198,7 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
       ctx.save();
       ctx.translate(0,(top-bottom)/2);
       ctx.scale(1-.62*intro,1-.62*intro);
-      drawHalo(ctx,haloState,safeW,safeH,t,bass,mid,high,hueTime);
+      drawHalo(ctx,haloState,safeW,safeH,t,bass,mid,high,hueTime,music.columns,limited?80:quality<2?112:176);
       ctx.restore();
       return;
     }
@@ -495,54 +495,18 @@ function createTraveller(density:()=>number,report?:(color:string)=>void){
   };
 }
 
-function createHaloCycle(report?:(color:string)=>void){
+function createHaloLight(report?:(color:string)=>void){
   const light=document.createElement('canvas');
   const palette=['#00eaff','#1760ff','#912aff','#ff1945','#ff8200','#ffed00','#00ff63'];
-  const first=Math.floor(Math.random()*palette.length);
-  report?.(palette[first]);
-  let count=1, direction=1;
-  const hold=()=>7+Math.random()*2;
-  const speed=(n:number,seconds:number)=>360*Math.pow(1/12,(n-1)/6)/seconds;
-  const fade=()=>2+Math.random()*3;
-  let seconds=hold(), nextSeconds=hold(), elapsed=-seconds, duration=fade();
-  const state={light,colors:palette.map(()=>palette[first]),dirty:true,hue:0};
-  return (dt:number)=>{
-    const steady=min(dt,max(0,-elapsed));
-    elapsed+=dt;
-    const u=max(0,min(1,elapsed/duration));
-    const blend=u*u*(3-2*u);
-    // Blend angular speeds through the fade without resetting the hue.
-    const current=speed(count,seconds);
-    const target=speed(count+direction,nextSeconds);
-    state.hue=(state.hue+current*steady+(current+(target-current)*blend)*(dt-steady))%360;
-    if(elapsed<=0) return state;
-    // Fixed angular slots keep the other hues stationary during a fade.
-    const n=direction>0?count:count-1;
-    const colors=state.colors;
-    const base=palette[first], next=palette[(first+n)%palette.length];
-    const amount=direction>0?blend:1-blend;
-    colors[n]='#'+[1,3,5].map(k=>{
-      const a=parseInt(base.slice(k,k+2),16),b=parseInt(next.slice(k,k+2),16);
-      return ('0'+Math.round(a+(b-a)*amount).toString(16)).slice(-2);
-    }).join('');
-    state.dirty=true;
-    if(u===1){
-      count+=direction;
-
-      if(count===1 || count===palette.length) direction*=-1;
-      seconds=nextSeconds;
-      nextSeconds=hold();
-      elapsed=-seconds;
-      duration=fade();
-    }
-    return state;
-  };
+  report?.(palette[0]);
+  return {light,colors:palette,dirty:true};
 }
 
-function drawHalo(c:CanvasRenderingContext2D,state:ReturnType<ReturnType<typeof createHaloCycle>>,w:number,h:number,t:number,
-  bass:number,mid:number,high:number,seconds:number) {
-  const radius=min(w,h)*(.362+.046*bass+.009*sin(t*1.6));
-  const phase=seconds*tau/120;
+function drawHalo(c:CanvasRenderingContext2D,state:ReturnType<typeof createHaloLight>,w:number,h:number,t:number,
+  bass:number,mid:number,high:number,seconds:number,columns:Float32Array,count:number) {
+  const radius=min(w,h)*(.156+.011*bass+.003*sin(t*1.6));
+  const rotation=t*.21;
+  const phase=rotation-seconds*tau/22.5;
   c.scale(radius,radius);
   c.globalCompositeOperation='lighter';
 
@@ -578,6 +542,40 @@ function drawHalo(c:CanvasRenderingContext2D,state:ReturnType<ReturnType<typeof 
   c.restore();
   c.strokeStyle=haloSpectrum(c,phase,colors);
 
+  // Mirror the spectrum around the bass axis and batch each layer in one path.
+  c.save();
+  c.lineCap='round';
+  const width=4.65/count;
+  for(let layer=0;layer<2;layer++){
+    c.beginPath();
+    for(let i=0;i<count;i++){
+      const u=Math.abs(2*i/count-1)*(columns.length-1);
+      const k=Math.floor(u);
+      const level=min(1,columns[k]+(u-k)*(columns[min(k+1,columns.length-1)]-columns[k]));
+      const angle=rotation+tau*i/count;
+      const x=cos(angle),y=sin(angle);
+      const tip=1.18+1.50*level;
+      const start=layer?tip+.078:1.115;
+      const end=layer?start+.016+.035*high:tip;
+      c.moveTo(start*x,start*y);
+      c.lineTo(end*x,end*y);
+    }
+    c.lineWidth=width*(layer?.78:1);
+    c.globalAlpha=layer?.68+.32*high:.86;
+    c.stroke();
+    if(!layer){
+      c.lineWidth=width*2.7;
+      c.globalAlpha=.105+.065*bass;
+      c.stroke();
+      c.strokeStyle='white';
+      c.lineWidth=width*.22;
+      c.globalAlpha=.24+.24*mid;
+      c.stroke();
+      c.strokeStyle=haloSpectrum(c,phase,colors);
+    }
+  }
+  c.restore();
+
   // Echo the moving filaments inward. Nested strokes feather each echo
   // without relying on canvas filters on older TVs.
   c.save();
@@ -612,7 +610,7 @@ function drawHalo(c:CanvasRenderingContext2D,state:ReturnType<ReturnType<typeof 
       const a=i*tau/steps;
       const wave=sin(3*a-t*1.3+v*4)+.44*sin(7*a+t*1.7-v*6);
       const veil=.5+.5*cos(2*a+t*.71+v*2);
-      const r=1+(.022+.048*mid)*wave*veil*sin(PI*v);
+      const r=1+(.014+.028*mid)*wave*veil*sin(PI*v);
       c.lineTo(r*cos(a),r*sin(a));
     }
     c.closePath();

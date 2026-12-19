@@ -175,7 +175,8 @@ test('TV: default pointer steering, held arrows, playlist boundaries, visuals an
   assert.equal(document.activeElement.id,'pausePlay');
   assert.equal(ctx.frame,video);
   assert.equal(playing,true);
-  Object.assign(el('keys'),{appendChild(line:MockNode){this.children.push(line)}});
+  const keysNode=el('keys');
+  Object.assign(keysNode,{appendChild(line:MockNode){keysNode.children.push(line)}});
   let seq=0;
   document.createElement=()=>{
     const node=el('key'+seq++);

@@ -1235,11 +1235,12 @@ function opalBubble(initial) {
     return { life: life, age: initial ? Math.random() * life : -Math.random() * 1.8,
         u: (Math.random() - .5) * (giant ? .77 : 1), v: (Math.random() - .5) * (giant ? .7 : 1), phase: Math.random() * tau, size: size, growTime: life * (.38 + .6 * Math.random()), burst: -1, x: 0, y: 0, radius: 0 };
 }
+var opalPalettes = [[174, 195], [252, 282], [332, 378]];
 var opalFields = new WeakMap();
 var opal = function (c, w, h, r, t, b, m, a, s, still) {
     var _a;
     c.globalCompositeOperation = 'lighter';
-    var hue = 165 + (s % 180) * 2;
+    var shift = (s % 180) * 2;
     var count = min(88, Math.ceil(40 * max(w, h) / max(1, min(w, h))));
     var level = .8 * b + .2 * m;
     var field = opalFields.get(c);
@@ -1251,7 +1252,7 @@ var opal = function (c, w, h, r, t, b, m, a, s, still) {
     field.last = s;
     field.time += dt;
     c.save();
-    c.fillStyle = ink(hue, 76);
+    c.fillStyle = ink(174 + shift, 82);
     for (var i = 0; i < count * 3; i++) {
         var seed = i * 2.39996323, depth = (i * .754877666) % 1;
         var rise = (i * .56984029 + field.time * (.006 + .012 * depth)) % 1;
@@ -1272,6 +1273,8 @@ var opal = function (c, w, h, r, t, b, m, a, s, still) {
         p.age += dt;
         if (p.age < 0)
             continue;
+        var palette = opalPalettes[i % opalPalettes.length];
+        var hue = palette[0] + shift, rim = palette[1] + shift;
         if (p.burst < 0 && dt && p.age >= p.life && (hit || p.age > p.life + 2))
             p.burst = p.age;
         var elapsed = p.age - p.burst;
@@ -1287,7 +1290,7 @@ var opal = function (c, w, h, r, t, b, m, a, s, still) {
                 var progress = min(1, d / (.72 + .43 * cos(j * 37)));
                 var distance = p.radius + (p.radius * .55 + r * .04) * (1 - Math.exp(-5 * d)) * (1 + .55 * sin(j * 73));
                 c.globalAlpha = Math.pow((1 - progress), 2);
-                c.fillStyle = ink(hue + 60, 85, .88);
+                c.fillStyle = ink(rim, 85, .88);
                 pearl(c, p.x + distance * cos(angle), p.y + distance * sin(angle) + r * .05 * d * d, max(.65, r * .003) * (1 + .5 * cos(j * 47)));
             }
             continue;
@@ -1302,10 +1305,11 @@ var opal = function (c, w, h, r, t, b, m, a, s, still) {
         var radius = .009 + (p.size - .009) * growth * growth * (3 - 2 * growth);
         var R = p.radius = max(2, r * radius * (1 + .09 * sin(p.phase + t) + .23 * level + swell));
         var g = c.createRadialGradient(x, y, 0, x, y, R);
-        g.addColorStop(0, ink(hue, 34, .02));
-        g.addColorStop(R < 12 ? .68 : .84, ink(hue, 46, .13));
-        g.addColorStop(.97, ink(hue + 60, 65, .57));
-        g.addColorStop(1, ink(hue, 60, 0));
+        g.addColorStop(0, ink(hue, 82, .035));
+        g.addColorStop(R < 12 ? .68 : .84, ink(hue, 68, .18));
+        g.addColorStop(.93, ink(hue, 78, .4));
+        g.addColorStop(.97, ink(rim, 81, .68));
+        g.addColorStop(1, ink(rim, 90, 0));
         c.fillStyle = g;
         pearl(c, x, y, R);
         bloom(c, x - R * .57, y - R * .68, R * .24, hue, .9);
@@ -1639,39 +1643,66 @@ var kelp = function (c, w, h, r, t, b, m, a, s) {
     }
 };
 var knot = function (c, w, h, r, t, b, m, a, s) {
-    var tilt = .52 * sin(s * .24), phase = t * .32, n = 320;
-    var points = [];
+    var tilt = .52 * sin(s * .24), phase = t * .32, hue = 204 + s * 2;
+    var sections = 48, steps = 8, n = sections * steps;
+    var points = [], order = [];
     for (var i = 0; i < n; i++) {
         var u = tau * i / n, v = 2 * u + s * .19, q = 3 * u + phase;
         var d = .55 + (.24 + .025 * m) * cos(q), y = d * sin(v), z = .34 * sin(q);
         var depth = y * sin(tilt) + z * cos(tilt), scale = r / (1 - .18 * depth);
-        points.push({ x: scale * d * cos(v), y: scale * (y * cos(tilt) - z * sin(tilt)), depth: depth, u: u, i: i });
+        var pulse = Math.pow((.5 + .5 * cos(3 * u - t * 1.9)), 12);
+        var width = scale * (.069 + .013 * b + .014 * pulse) * (.84 + .16 * cos(6 * u - t * .6));
+        points.push({ x: scale * d * cos(v), y: scale * (y * cos(tilt) - z * sin(tilt)), depth: depth, u: u, width: width, pulse: pulse, nx: 0, ny: 0 });
+        if (i % steps === steps / 2)
+            order.push({ start: i - steps / 2, depth: depth });
     }
-    bloom(c, 0, 0, r * 1.14, 238 + s * 2, .24 + .12 * b);
-    c.lineCap = 'round';
-    var _loop_2 = function (p) {
-        var end = points[(p.i + 1) % n], dx = end.x - p.x, dy = end.y - p.y;
-        var width = r * (.079 + .018 * b) * (1 + .24 * p.depth), normal = width / max(.001, sqrt(dx * dx + dy * dy));
-        var hue = 204 + s * 2 + 58 * sin(p.u * 2 - t * .45), light = 18 * p.depth;
-        var glint = Math.pow((.5 + .5 * cos(6 * p.u - t * 2)), 8);
-        var strand = function (offset, size, l) {
-            var x = -dy * normal * offset, y = dx * normal * offset;
-            c.strokeStyle = ink(hue + offset * 24, l);
-            c.lineWidth = width * size;
+    for (var i = 0; i < n; i++) {
+        var p = points[i], prev = points[(i + n - 1) % n], next = points[(i + 1) % n];
+        var dx = next.x - prev.x, dy = next.y - prev.y;
+        var scale = p.width / max(.001, sqrt(dx * dx + dy * dy));
+        p.nx = -dy * scale;
+        p.ny = dx * scale;
+    }
+    bloom(c, 0, 0, r * 1.16, hue + 34, .13 + .07 * b);
+    c.lineJoin = 'round';
+    c.lineCap = 'butt';
+    var fibres = r < 250 ? 9 : 15;
+    for (var _i = 0, _a = order.sort(function (x, y) { return x.depth - y.depth; }); _i < _a.length; _i++) {
+        var section = _a[_i];
+        var start = section.start, mid = points[start + steps / 2];
+        var tint = hue + 37 * sin(2 * mid.u - t * .42);
+        var light = mid.depth * 24 + mid.pulse * (16 + 8 * a);
+        c.globalCompositeOperation = 'source-over';
+        c.beginPath();
+        for (var side = 1; side >= -1; side -= 2) {
+            for (var j = 0; j <= steps; j++) {
+                var p = points[(start + (side === 1 ? j : steps - j)) % n];
+                c.lineTo(p.x + side * 1.17 * p.nx, p.y + side * 1.17 * p.ny);
+            }
+        }
+        c.closePath();
+        c.fillStyle = ink(tint, 6 + mid.depth * 5);
+        c.fill();
+        c.globalCompositeOperation = 'lighter';
+        for (var k = -1; k < fibres; k++) {
+            var veil = k < 0, v = veil ? 0 : 2 * k / (fibres - 1) - 1;
             c.beginPath();
-            c.moveTo(p.x + x, p.y + y);
-            c.lineTo(end.x + x, end.y + y);
+            for (var j = 0; j <= steps; j++) {
+                var p = points[(start + j) % n];
+                var offset = veil ? 0 : v + .145 * (1 - v * v) * sin(5 * p.u - t * 1.25 + v * 4);
+                var x = p.x + p.nx * offset, y = p.y + p.ny * offset;
+                if (j === 0)
+                    c.moveTo(x, y);
+                else
+                    c.lineTo(x, y);
+            }
+            var edge = Math.abs(v) > .99;
+            var glint = Math.pow((.5 + .5 * cos(3 * mid.u - t * 1.9 - v * 2)), 8);
+            c.lineWidth = veil ? mid.width * 2.15 : max(.65, r * (edge ? .0036 : .0022));
+            c.strokeStyle = veil ? ink(tint, 44, .13 + .17 * mid.pulse) :
+                ink(tint + v * 39, min(96, 49 + light + glint * 24 + (edge ? 12 : 0)), edge ? .88 : .58 + .32 * glint);
             c.stroke();
-        };
-        strand(0, 2, 12 + light * .45);
-        strand(0, 1.76, 35 + light);
-        strand(-.2, 1.16, 57 + light + glint * 12);
-        strand(-.42, .27, min(98, 81 + light + glint * 14 + a * 6));
-        strand(.64, .12, 59 + light);
-    };
-    for (var _i = 0, _a = points.slice().sort(function (p, q) { return p.depth - q.depth; }); _i < _a.length; _i++) {
-        var p = _a[_i];
-        _loop_2(p);
+        }
     }
 };
 var moire = function (c, w, h, r, t, b, m, a, s, still) {
@@ -1732,6 +1763,56 @@ function attachCheetah(c, refresh, fail) {
             video.load();
         }
     };
+}
+function drawCheetahSpeedLines(c, w, width, height, unit, elapsed, pulse) {
+    var headX = width * .275;
+    var clock = elapsed / .28;
+    var stride = w * .30;
+    var latest = Math.floor(clock);
+    c.fillStyle = '#fff';
+    var size = max(1, unit * 1.25);
+    var launchOffset = function (id) {
+        var seed = sin(id * 12.9898) * 43758.5453;
+        return max(0, seed - Math.floor(seed) - .4);
+    };
+    for (var age = 0; age < 8 && age <= latest; age++) {
+        var id = latest - age;
+        for (var lane = 0; lane < 2; lane++) {
+            var lower = lane === 1;
+            if (lower && age >= 4)
+                continue;
+            var row = (id * 3) % 4;
+            var origin = lower
+                ? -width * (.185 + .022 * row + .12 * launchOffset(id + 101))
+                : headX - width * .35 * launchOffset(id);
+            var travel = (clock - id - lane * .5) * stride;
+            var reach = origin + w / 2 + width * (.01 + .04 * ((id * 7 + 3) % 13) / 12);
+            var length = min(travel, reach);
+            var left = origin - travel;
+            if (length <= 0 || left + length <= -w / 2)
+                continue;
+            var lineY = -height * (lower ? .231 - .013 * row : .245 + .095 * ((id * 5) % 8) / 7);
+            c.globalAlpha = .72 + .25 * pulse;
+            c.fillRect(left, lineY - size / 2, length, size);
+        }
+    }
+    var bottom = -.192;
+    var floorY = .173;
+    var startX = -width * .42;
+    var cycleLength = 2 * (startX + w / 2) + .012 * width;
+    for (var row = 0; row < 5; row++) {
+        var cycle = clock * stride / cycleLength + (row * 2 % 5) / 5;
+        var pass = Math.floor(cycle);
+        var origin = startX - width * .065 * launchOffset(pass * 5 + row + 211);
+        var lineY = height * (bottom + (floorY - bottom) * (row + 1) / 5);
+        var reach = origin + w / 2 + .012 * width;
+        var travel = (cycle - pass) * cycleLength;
+        var length = min(travel, reach);
+        if (origin - travel + length <= -w / 2)
+            continue;
+        c.globalAlpha = .72 + .25 * pulse;
+        c.fillRect(origin - travel, lineY - size / 2, length, size);
+    }
 }
 var cheetah = function (c, w, h, r, t, b, m, a, seconds, still, music) {
     var _a, _b, _c, _d;
@@ -1798,54 +1879,6 @@ var cheetah = function (c, w, h, r, t, b, m, a, seconds, still, music) {
         var fade = min(1, age * 9) * (1 - age * age);
         c.globalAlpha = fade * (.22 + .39 * grain + .13 * pulse) * (wake ? .78 : 1);
         pearl(c, px * width, py * height, max(.55, unit * (.52 + .92 * grain * grain)));
-    }
-    var headX = width * .275;
-    var clock = clip.elapsed / .28;
-    var stride = w * .30;
-    var latest = Math.floor(clock);
-    c.fillStyle = '#fff';
-    var size = max(1, unit * 1.25);
-    var launchOffset = function (id) {
-        var seed = sin(id * 12.9898) * 43758.5453;
-        return max(0, seed - Math.floor(seed) - .4);
-    };
-    for (var age = 0; age < 8 && age <= latest; age++) {
-        var id = latest - age;
-        for (var lane = 0; lane < 2; lane++) {
-            var lower = lane === 1;
-            if (lower && age >= 4)
-                continue;
-            var row = (id * 3) % 4;
-            var origin = lower
-                ? -width * (.185 + .022 * row + .12 * launchOffset(id + 101))
-                : headX - width * .35 * launchOffset(id);
-            var travel = (clock - id - lane * .5) * stride;
-            var reach = origin + w / 2 + width * (.01 + .04 * ((id * 7 + 3) % 13) / 12);
-            var length = min(travel, reach);
-            var left = origin - travel;
-            if (length <= 0 || left + length <= -w / 2)
-                continue;
-            var lineY = -height * (lower ? .231 - .013 * row : .245 + .095 * ((id * 5) % 8) / 7);
-            c.globalAlpha = .72 + .25 * pulse;
-            c.fillRect(left, lineY - size / 2, length, size);
-        }
-    }
-    var bottom = -.192;
-    var floorY = .173;
-    var startX = -width * .42;
-    var cycleLength = 2 * (startX + w / 2) + .012 * width;
-    for (var row = 0; row < 5; row++) {
-        var cycle = clock * stride / cycleLength + (row * 2 % 5) / 5;
-        var pass = Math.floor(cycle);
-        var origin = startX - width * .065 * launchOffset(pass * 5 + row + 211);
-        var lineY = height * (bottom + (floorY - bottom) * (row + 1) / 5);
-        var reach = origin + w / 2 + .012 * width;
-        var travel = (cycle - pass) * cycleLength;
-        var length = min(travel, reach);
-        if (origin - travel + length <= -w / 2)
-            continue;
-        c.globalAlpha = .72 + .25 * pulse;
-        c.fillRect(origin - travel, lineY - size / 2, length, size);
     }
     c.globalAlpha = 1;
     c.globalCompositeOperation = 'multiply';
@@ -2005,8 +2038,8 @@ function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rh
     var bins = new Uint8Array(1024);
     var ambient = (0, ambient_ts_1.createAmbient)();
     var drums = { kick: 0, snare: 0, hat: 0, bpm: 120, beat: 0 };
-    var analyse = (0, music_ts_1.createMusic)((extra === null || extra === void 0 ? void 0 : extra.name) === 'Monolith');
-    var haloLight = scene === 0 ? createHaloCycle(onInitialColor) : null;
+    var analyse = (0, music_ts_1.createMusic)(scene === 0 || (extra === null || extra === void 0 ? void 0 : extra.name) === 'Monolith');
+    var haloLight = scene === 0 ? createHaloLight(onInitialColor) : null;
     var silkTint = scene === 1 ? createSilkTint() : null;
     var school = scene === 5 ? createSchool() : null;
     var nebula = scene === 8 ? createNebula(tv ? min(960, canvas.clientWidth) : canvas.clientWidth, function () { return density[quality]; }) : null;
@@ -2090,8 +2123,8 @@ function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rh
             t += dt * (music.speed + .34 * lowLevel + (warpPalette ? .42 * mid : 0)) + intro * dt * 3;
         if (!still)
             hueTime += dt;
-        var haloState = haloLight ? haloLight(still ? 0 : dt) : null;
-        var hue = (extra === null || extra === void 0 ? void 0 : extra.name) === 'Phantom Gallop' ? hueTime * 6 : haloState ? haloState.hue : scene === 10 || extra || warpPalette || travel || school || scene === 1 ? 0 : hueDrift.degrees * sin(tau * hueTime / hueDrift.seconds);
+        var haloState = haloLight;
+        var hue = (extra === null || extra === void 0 ? void 0 : extra.name) === 'Phantom Gallop' ? hueTime * 6 : haloState ? 0 : scene === 10 || extra || warpPalette || travel || school || scene === 1 ? 0 : hueDrift.degrees * sin(tau * hueTime / hueDrift.seconds);
         if (!limited)
             canvas.style.filter = "hue-rotate(".concat(hue.toFixed(2), "deg)");
         ctx.setTransform(canvas.width / w, 0, 0, canvas.height / h, canvas.width / 2, canvas.height / 2);
@@ -2123,7 +2156,7 @@ function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rh
             ctx.save();
             ctx.translate(0, (top - bottom) / 2);
             ctx.scale(1 - .62 * intro, 1 - .62 * intro);
-            drawHalo(ctx, haloState, safeW, safeH, t, bass, mid, high, hueTime);
+            drawHalo(ctx, haloState, safeW, safeH, t, bass, mid, high, hueTime, music.columns, limited ? 80 : quality < 2 ? 112 : 176);
             ctx.restore();
             return;
         }
@@ -2471,51 +2504,16 @@ function createTraveller(density, report) {
         }
     };
 }
-function createHaloCycle(report) {
+function createHaloLight(report) {
     var light = document.createElement('canvas');
     var palette = ['#00eaff', '#1760ff', '#912aff', '#ff1945', '#ff8200', '#ffed00', '#00ff63'];
-    var first = Math.floor(Math.random() * palette.length);
-    report === null || report === void 0 ? void 0 : report(palette[first]);
-    var count = 1, direction = 1;
-    var hold = function () { return 7 + Math.random() * 2; };
-    var speed = function (n, seconds) { return 360 * Math.pow(1 / 12, (n - 1) / 6) / seconds; };
-    var fade = function () { return 2 + Math.random() * 3; };
-    var seconds = hold(), nextSeconds = hold(), elapsed = -seconds, duration = fade();
-    var state = { light: light, colors: palette.map(function () { return palette[first]; }), dirty: true, hue: 0 };
-    return function (dt) {
-        var steady = min(dt, max(0, -elapsed));
-        elapsed += dt;
-        var u = max(0, min(1, elapsed / duration));
-        var blend = u * u * (3 - 2 * u);
-        var current = speed(count, seconds);
-        var target = speed(count + direction, nextSeconds);
-        state.hue = (state.hue + current * steady + (current + (target - current) * blend) * (dt - steady)) % 360;
-        if (elapsed <= 0)
-            return state;
-        var n = direction > 0 ? count : count - 1;
-        var colors = state.colors;
-        var base = palette[first], next = palette[(first + n) % palette.length];
-        var amount = direction > 0 ? blend : 1 - blend;
-        colors[n] = '#' + [1, 3, 5].map(function (k) {
-            var a = parseInt(base.slice(k, k + 2), 16), b = parseInt(next.slice(k, k + 2), 16);
-            return ('0' + Math.round(a + (b - a) * amount).toString(16)).slice(-2);
-        }).join('');
-        state.dirty = true;
-        if (u === 1) {
-            count += direction;
-            if (count === 1 || count === palette.length)
-                direction *= -1;
-            seconds = nextSeconds;
-            nextSeconds = hold();
-            elapsed = -seconds;
-            duration = fade();
-        }
-        return state;
-    };
+    report === null || report === void 0 ? void 0 : report(palette[0]);
+    return { light: light, colors: palette, dirty: true };
 }
-function drawHalo(c, state, w, h, t, bass, mid, high, seconds) {
-    var radius = min(w, h) * (.362 + .046 * bass + .009 * sin(t * 1.6));
-    var phase = seconds * tau / 120;
+function drawHalo(c, state, w, h, t, bass, mid, high, seconds, columns, count) {
+    var radius = min(w, h) * (.156 + .011 * bass + .003 * sin(t * 1.6));
+    var rotation = t * .21;
+    var phase = rotation - seconds * tau / 22.5;
     c.scale(radius, radius);
     c.globalCompositeOperation = 'lighter';
     var extent = 1.65;
@@ -2550,6 +2548,38 @@ function drawHalo(c, state, w, h, t, bass, mid, high, seconds) {
     c.restore();
     c.strokeStyle = haloSpectrum(c, phase, colors);
     c.save();
+    c.lineCap = 'round';
+    var width = 4.65 / count;
+    for (var layer = 0; layer < 2; layer++) {
+        c.beginPath();
+        for (var i = 0; i < count; i++) {
+            var u = Math.abs(2 * i / count - 1) * (columns.length - 1);
+            var k = Math.floor(u);
+            var level = min(1, columns[k] + (u - k) * (columns[min(k + 1, columns.length - 1)] - columns[k]));
+            var angle = rotation + tau * i / count;
+            var x = cos(angle), y = sin(angle);
+            var tip = 1.18 + 1.50 * level;
+            var start = layer ? tip + .078 : 1.115;
+            var end = layer ? start + .016 + .035 * high : tip;
+            c.moveTo(start * x, start * y);
+            c.lineTo(end * x, end * y);
+        }
+        c.lineWidth = width * (layer ? .78 : 1);
+        c.globalAlpha = layer ? .68 + .32 * high : .86;
+        c.stroke();
+        if (!layer) {
+            c.lineWidth = width * 2.7;
+            c.globalAlpha = .105 + .065 * bass;
+            c.stroke();
+            c.strokeStyle = 'white';
+            c.lineWidth = width * .22;
+            c.globalAlpha = .24 + .24 * mid;
+            c.stroke();
+            c.strokeStyle = haloSpectrum(c, phase, colors);
+        }
+    }
+    c.restore();
+    c.save();
     c.lineJoin = 'round';
     for (var j = 1; j <= 3; j++) {
         var time = t - j * .38;
@@ -2579,7 +2609,7 @@ function drawHalo(c, state, w, h, t, bass, mid, high, seconds) {
             var a = i * tau / steps;
             var wave = sin(3 * a - t * 1.3 + v * 4) + .44 * sin(7 * a + t * 1.7 - v * 6);
             var veil = .5 + .5 * cos(2 * a + t * .71 + v * 2);
-            var r = 1 + (.022 + .048 * mid) * wave * veil * sin(PI * v);
+            var r = 1 + (.014 + .028 * mid) * wave * veil * sin(PI * v);
             c.lineTo(r * cos(a), r * sin(a));
         }
         c.closePath();

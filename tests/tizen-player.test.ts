@@ -62,7 +62,7 @@ function startPlayer(html: string, parent: object, visible: () => boolean, XMLHt
   const nodes: Record<string, ReturnType<typeof element>> = {};
   function element(id: string) {
     return {
-      id, hidden: true, offsetWidth: 100, value: '', parentNode: body,
+      id, className: '', hidden: true, offsetWidth: 100, value: '', parentNode: body,
       disabled: false, textContent: '', onsubmit: (_event: {preventDefault(): void}) => {},
       firstChild: null as MockChild | null,
       children: [] as MockChild[],

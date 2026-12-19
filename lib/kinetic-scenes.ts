@@ -295,10 +295,12 @@ function opalBubble(initial=false){
     u:(Math.random()-.5)*(giant?.77:1),v:(Math.random()-.5)*(giant?.7:1),phase:Math.random()*tau,
     size,growTime:life*(.38+.6*Math.random()),burst:-1,x:0,y:0,radius:0};
 }
+// Body and rim hues for water opal, lavender and rose gold.
+const opalPalettes=[[174,195],[252,282],[332,378]];
 const opalFields=new WeakMap<Brush,{last:number,time:number,level:number,bubbles:ReturnType<typeof opalBubble>[]}>();
 const opal:Effect=(c,w,h,r,t,b,m,a,s,still)=>{
   c.globalCompositeOperation='lighter';
-  const hue=165+(s%180)*2;
+  const shift=(s%180)*2;
   const count=min(88,Math.ceil(40*max(w,h)/max(1,min(w,h))));
   const level=.8*b+.2*m;
   let field=opalFields.get(c);
@@ -311,7 +313,7 @@ const opal:Effect=(c,w,h,r,t,b,m,a,s,still)=>{
   field.time+=dt;
   // Slow suspended dust behind the bubbles, distinct from the short burst spray.
   c.save();
-  c.fillStyle=ink(hue,76);
+  c.fillStyle=ink(174+shift,82);
   for(let i=0;i<count*3;i++){
     const seed=i*2.39996323,depth=(i*.754877666)%1;
     const rise=(i*.56984029+field.time*(.006+.012*depth))%1;
@@ -330,6 +332,8 @@ const opal:Effect=(c,w,h,r,t,b,m,a,s,still)=>{
     const p=bubbles[i]??(bubbles[i]=opalBubble(true));
     p.age+=dt;
     if(p.age<0)continue;
+    const palette=opalPalettes[i%opalPalettes.length];
+    const hue=palette[0]+shift, rim=palette[1]+shift;
     // Wait for a rising beat, with a timed swell during quiet passages.
     if(p.burst<0 && dt && p.age>=p.life && (hit || p.age>p.life+2))p.burst=p.age;
     const elapsed=p.age-p.burst;
@@ -342,7 +346,7 @@ const opal:Effect=(c,w,h,r,t,b,m,a,s,still)=>{
         const progress=min(1,d/(.72+.43*cos(j*37)));
         const distance=p.radius+(p.radius*.55+r*.04)*(1-Math.exp(-5*d))*(1+.55*sin(j*73));
         c.globalAlpha=(1-progress)**2;
-        c.fillStyle=ink(hue+60,85,.88);
+        c.fillStyle=ink(rim,85,.88);
         pearl(c,p.x+distance*cos(angle),p.y+distance*sin(angle)+r*.05*d*d,
           max(.65,r*.003)*(1+.5*cos(j*47)));
       }
@@ -358,8 +362,9 @@ const opal:Effect=(c,w,h,r,t,b,m,a,s,still)=>{
     const radius=.009+(p.size-.009)*growth*growth*(3-2*growth);
     const R=p.radius=max(2,r*radius*(1+.09*sin(p.phase+t)+.23*level+swell));
     const g=c.createRadialGradient(x,y,0,x,y,R);
-    g.addColorStop(0,ink(hue,34,.02));g.addColorStop(R < 12 ? .68 : .84,ink(hue,46,.13));
-    g.addColorStop(.97,ink(hue+60,65,.57));g.addColorStop(1,ink(hue,60,0));
+    g.addColorStop(0,ink(hue,82,.035));g.addColorStop(R < 12 ? .68 : .84,ink(hue,68,.18));
+    g.addColorStop(.93,ink(hue,78,.4));
+    g.addColorStop(.97,ink(rim,81,.68));g.addColorStop(1,ink(rim,90,0));
     c.fillStyle=g;pearl(c,x,y,R);bloom(c,x-R*.57,y-R*.68,R*.24,hue,.9);
   }
 };
@@ -653,33 +658,60 @@ const kelp:Effect=(c,w,h,r,t,b,m,a,s)=>{
 };
 
 const knot:Effect=(c,w,h,r,t,b,m,a,s)=>{
-  const tilt=.52*sin(s*.24), phase=t*.32, n=320;
-  const points=[];
+  const tilt=.52*sin(s*.24), phase=t*.32, hue=204+s*2;
+  const sections=48, steps=8, n=sections*steps;
+  const points=[], order=[];
   for(let i=0;i<n;i++){
     const u=tau*i/n, v=2*u+s*.19, q=3*u+phase;
     const d=.55+(.24+.025*m)*cos(q), y=d*sin(v), z=.34*sin(q);
     const depth=y*sin(tilt)+z*cos(tilt), scale=r/(1-.18*depth);
-    points.push({x:scale*d*cos(v),y:scale*(y*cos(tilt)-z*sin(tilt)),depth,u,i});
+    const pulse=(.5+.5*cos(3*u-t*1.9))**12;
+    const width=scale*(.069+.013*b+.014*pulse)*(.84+.16*cos(6*u-t*.6));
+    points.push({x:scale*d*cos(v),y:scale*(y*cos(tilt)-z*sin(tilt)),depth,u,width,pulse,nx:0,ny:0});
+    if(i%steps===steps/2)order.push({start:i-steps/2,depth});
   }
-  bloom(c,0,0,r*1.14,238+s*2,.24+.12*b);
-  c.lineCap='round';
-  // Paint complete cross sections back to front so each pass hides the one below.
-  for(const p of points.slice().sort((p,q)=>p.depth-q.depth)){
-    const end=points[(p.i+1)%n], dx=end.x-p.x, dy=end.y-p.y;
-    const width=r*(.079+.018*b)*(1+.24*p.depth), normal=width/max(.001,sqrt(dx*dx+dy*dy));
-    const hue=204+s*2+58*sin(p.u*2-t*.45), light=18*p.depth;
-    const glint=(.5+.5*cos(6*p.u-t*2))**8;
-    const strand=(offset:number,size:number,l:number)=>{
-      const x=-dy*normal*offset,y=dx*normal*offset;
-      c.strokeStyle=ink(hue+offset*24,l);
-      c.lineWidth=width*size;
-      c.beginPath();c.moveTo(p.x+x,p.y+y);c.lineTo(end.x+x,end.y+y);c.stroke();
-    };
-    strand(0,2,12+light*.45);
-    strand(0,1.76,35+light);
-    strand(-.2,1.16,57+light+glint*12);
-    strand(-.42,.27,min(98,81+light+glint*14+a*6));
-    strand(.64,.12,59+light);
+  // Shared normals keep adjacent lengths of fibre aligned across the loop seam.
+  for(let i=0;i<n;i++){
+    const p=points[i], prev=points[(i+n-1)%n], next=points[(i+1)%n];
+    const dx=next.x-prev.x, dy=next.y-prev.y;
+    const scale=p.width/max(.001,sqrt(dx*dx+dy*dy));
+    p.nx=-dy*scale;p.ny=dx*scale;
+  }
+  bloom(c,0,0,r*1.16,hue+34,.13+.07*b);
+  c.lineJoin='round';
+  c.lineCap='butt';
+  const fibres=r<250?9:15;
+  for(const section of order.sort((x,y)=>x.depth-y.depth)){
+    const start=section.start, mid=points[start+steps/2];
+    const tint=hue+37*sin(2*mid.u-t*.42);
+    const light=mid.depth*24+mid.pulse*(16+8*a);
+    // A tapered dark backing masks the distant fibres at crossings.
+    c.globalCompositeOperation='source-over';
+    c.beginPath();
+    for(let side=1;side>=-1;side-=2){
+      for(let j=0;j<=steps;j++){
+        const p=points[(start+(side===1?j:steps-j))%n];
+        c.lineTo(p.x+side*1.17*p.nx,p.y+side*1.17*p.ny);
+      }
+    }
+    c.closePath();c.fillStyle=ink(tint,6+mid.depth*5);c.fill();
+    c.globalCompositeOperation='lighter';
+    for(let k=-1;k<fibres;k++){
+      const veil=k<0, v=veil?0:2*k/(fibres-1)-1;
+      c.beginPath();
+      for(let j=0;j<=steps;j++){
+        const p=points[(start+j)%n];
+        const offset=veil?0:v+.145*(1-v*v)*sin(5*p.u-t*1.25+v*4);
+        const x=p.x+p.nx*offset,y=p.y+p.ny*offset;
+        if(j===0)c.moveTo(x,y);else c.lineTo(x,y);
+      }
+      const edge=Math.abs(v)>.99;
+      const glint=(.5+.5*cos(3*mid.u-t*1.9-v*2))**8;
+      c.lineWidth=veil?mid.width*2.15:max(.65,r*(edge?.0036:.0022));
+      c.strokeStyle=veil?ink(tint,44,.13+.17*mid.pulse):
+        ink(tint+v*39,min(96,49+light+glint*24+(edge?12:0)),edge?.88:.58+.32*glint);
+      c.stroke();
+    }
   }
 };
 
@@ -740,70 +772,11 @@ export function attachCheetah(c:Brush,refresh:()=>void,fail:()=>void){
     }
   };
 }
-const cheetah:Effect=(c,w,h,r,t,b,m,a,seconds,still,music)=>{
-  const clip=clips.get(c);
-  if(!clip)return;
-  const {video}=clip;
-  if(still){
-    if(!video.paused)video.pause();
-  }else if(video.paused && !video.error){
-    video.play()?.catch(()=>{});
-  }
-  if(video.readyState<2 || !video.videoWidth || !video.videoHeight)return;
-  // Follow the decoded clip across loops, stalls and rate-limited TV players.
-  const position=video.currentTime;
-  let delta=position-clip.last;
-  if(delta<0 && Number.isFinite(video.duration))delta+=video.duration;
-  clip.elapsed+=max(0,delta);
-  clip.last=position;
-  if(!still && !clip.fixed && seconds>=clip.nextUpdate){
-    clip.nextUpdate=seconds+.08;
-    // Ease down over four beats, linger for two, then accelerate into the downbeat.
-    const beat=(music?.beats??seconds*2)%16;
-    const ramp=max(0,min(1,min((beat-8)/4,(16-beat)/2)));
-    const slow=ramp*ramp*(3-2*ramp);
-    const pace=.72+.36*b+.28*(music?.kick??0)+.16*m;
-    const target=.25+(pace-.25)*(1-slow);
-    clip.rate+=(target-clip.rate)*(target>clip.rate?.52:.32);
-    const rate=Math.round(clip.rate*20)/20;
-    if(Math.abs(video.playbackRate-rate)>.025){
-      try{video.playbackRate=rate;}catch{clip.fixed=true;}
-    }
-  }
-  const scale=min(w/video.videoWidth,h/video.videoHeight);
-  const width=video.videoWidth*scale,height=video.videoHeight*scale;
-  const x=-width/2,y=-height/2;
-  c.save();
-  c.drawImage(video,x,y,width,height);
-  // Tint the white light trails and the footage together.
-  const kick=music?.kick??0;
-  const pulse=min(1,.6*b+.7*kick);
-  const unit=height/540;
-  c.globalCompositeOperation='lighter';
-  // Follow the two paw strikes and the wake already visible in the footage.
-  // Stagger lifetimes independently of the video loop.
-  c.fillStyle='#fff';
-  for(let i=0;i<200;i++){
-    const wake=i>=144;
-    const grain=(i*67%149)/149;
-    const cycle=clip.elapsed/(1.65+1.55*grain)+i*.618034;
-    const age=cycle%1;
-    const seed=i*137+Math.floor(cycle)*71;
-    const lift=.5+.5*sin(seed*1.73);
-    // Keep the extra wake left of the tail, including its lateral drift.
-    const source=i%5<2?.265:i%5<4?-.105:-.29;
-    const px=wake
-      ? -.39+.031*sin(seed*3.1)-age*(.045+.032*grain)+.006*age*sin(seed+age*8)
-      : source+.055*sin(seed*3.1)-age*(.12+.22*grain)+.014*age*sin(seed+age*8);
-    const py=.173+.013*cos(seed)-(.055+.135*lift)*(2*age-age*age)
-      +.012*age*sin(seed*2+age*9);
-    const fade=min(1,age*9)*(1-age*age);
-    c.globalAlpha=fade*(.22+.39*grain+.13*pulse)*(wake?.78:1);
-    pearl(c,px*width,py*height,max(.55,unit*(.52+.92*grain*grain)));
-  }
+// Optional Cheetah speed lines. Uncomment the call after the dust pass to restore all three groups.
+function drawCheetahSpeedLines(c:Brush,w:number,width:number,height:number,unit:number,elapsed:number,pulse:number){
   const headX=width*.275;
   // A shared launch clock keeps the spacing steady even when the beat changes.
-  const clock=clip.elapsed/.28;
+  const clock=elapsed/.28;
   const stride=w*.30;
   const latest=Math.floor(clock);
   c.fillStyle='#fff';
@@ -850,6 +823,70 @@ const cheetah:Effect=(c,w,h,r,t,b,m,a,seconds,still,music)=>{
     c.globalAlpha=.72+.25*pulse;
     c.fillRect(origin-travel,lineY-size/2,length,size);
   }
+}
+
+const cheetah:Effect=(c,w,h,r,t,b,m,a,seconds,still,music)=>{
+  const clip=clips.get(c);
+  if(!clip)return;
+  const {video}=clip;
+  if(still){
+    if(!video.paused)video.pause();
+  }else if(video.paused && !video.error){
+    video.play()?.catch(()=>{});
+  }
+  if(video.readyState<2 || !video.videoWidth || !video.videoHeight)return;
+  // Follow the decoded clip across loops, stalls and rate-limited TV players.
+  const position=video.currentTime;
+  let delta=position-clip.last;
+  if(delta<0 && Number.isFinite(video.duration))delta+=video.duration;
+  clip.elapsed+=max(0,delta);
+  clip.last=position;
+  if(!still && !clip.fixed && seconds>=clip.nextUpdate){
+    clip.nextUpdate=seconds+.08;
+    // Ease down over four beats, linger for two, then accelerate into the downbeat.
+    const beat=(music?.beats??seconds*2)%16;
+    const ramp=max(0,min(1,min((beat-8)/4,(16-beat)/2)));
+    const slow=ramp*ramp*(3-2*ramp);
+    const pace=.72+.36*b+.28*(music?.kick??0)+.16*m;
+    const target=.25+(pace-.25)*(1-slow);
+    clip.rate+=(target-clip.rate)*(target>clip.rate?.52:.32);
+    const rate=Math.round(clip.rate*20)/20;
+    if(Math.abs(video.playbackRate-rate)>.025){
+      try{video.playbackRate=rate;}catch{clip.fixed=true;}
+    }
+  }
+  const scale=min(w/video.videoWidth,h/video.videoHeight);
+  const width=video.videoWidth*scale,height=video.videoHeight*scale;
+  const x=-width/2,y=-height/2;
+  c.save();
+  c.drawImage(video,x,y,width,height);
+  // Tint the dust and the footage together.
+  const kick=music?.kick??0;
+  const pulse=min(1,.6*b+.7*kick);
+  const unit=height/540;
+  c.globalCompositeOperation='lighter';
+  // Follow the two paw strikes and the wake already visible in the footage.
+  // Stagger lifetimes independently of the video loop.
+  c.fillStyle='#fff';
+  for(let i=0;i<200;i++){
+    const wake=i>=144;
+    const grain=(i*67%149)/149;
+    const cycle=clip.elapsed/(1.65+1.55*grain)+i*.618034;
+    const age=cycle%1;
+    const seed=i*137+Math.floor(cycle)*71;
+    const lift=.5+.5*sin(seed*1.73);
+    // Keep the extra wake left of the tail, including its lateral drift.
+    const source=i%5<2?.265:i%5<4?-.105:-.29;
+    const px=wake
+      ? -.39+.031*sin(seed*3.1)-age*(.045+.032*grain)+.006*age*sin(seed+age*8)
+      : source+.055*sin(seed*3.1)-age*(.12+.22*grain)+.014*age*sin(seed+age*8);
+    const py=.173+.013*cos(seed)-(.055+.135*lift)*(2*age-age*age)
+      +.012*age*sin(seed*2+age*9);
+    const fade=min(1,age*9)*(1-age*age);
+    c.globalAlpha=fade*(.22+.39*grain+.13*pulse)*(wake?.78:1);
+    pearl(c,px*width,py*height,max(.55,unit*(.52+.92*grain*grain)));
+  }
+  // drawCheetahSpeedLines(c,w,width,height,unit,clip.elapsed,pulse);
   c.globalAlpha=1;
   c.globalCompositeOperation='multiply';
   const tint=c.createLinearGradient(x,-height*.16,-x,height*.16);
