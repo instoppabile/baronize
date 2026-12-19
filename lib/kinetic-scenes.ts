@@ -718,54 +718,146 @@ const vortex:Effect=(c,w,h,r,t,b,m,a,s,still,music)=>{
     c.fill();
   }
 };
-let cheetahSheet:HTMLImageElement | undefined;
-
-// Column gutters in the 780px preview are uneven, especially after pose 01.
-const cheetahEdges=[0,143,271,399,527,655,780];
-const cheetahClocks=new WeakMap<Brush,{last:number,phase:number}>();
+type Clip={video:HTMLVideoElement,last:number,elapsed:number,rate:number,nextUpdate:number,fixed:boolean};
+const clips=new WeakMap<Brush,Clip>();
+export function attachCheetah(c:Brush,refresh:()=>void,fail:()=>void){
+  const video=document.createElement('video');
+  video.muted=true;
+  video.loop=true;
+  video.playsInline=true;
+  video.onloadeddata=refresh;
+  video.onerror=fail;
+  clips.set(c,{video,last:0,elapsed:0,rate:1,nextUpdate:0,fixed:false});
+  video.src='/cheetah.mp4';
+  return {
+    pause(){video.pause();},
+    destroy(){
+      clips.delete(c);
+      video.onerror=video.onloadeddata=null;
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+    }
+  };
+}
 const cheetah:Effect=(c,w,h,r,t,b,m,a,seconds,still,music)=>{
+  const clip=clips.get(c);
+  if(!clip)return;
+  const {video}=clip;
+  if(still){
+    if(!video.paused)video.pause();
+  }else if(video.paused && !video.error){
+    video.play()?.catch(()=>{});
+  }
+  if(video.readyState<2 || !video.videoWidth || !video.videoHeight)return;
+  // Follow the decoded clip across loops, stalls and rate-limited TV players.
+  const position=video.currentTime;
+  let delta=position-clip.last;
+  if(delta<0 && Number.isFinite(video.duration))delta+=video.duration;
+  clip.elapsed+=max(0,delta);
+  clip.last=position;
+  if(!still && !clip.fixed && seconds>=clip.nextUpdate){
+    clip.nextUpdate=seconds+.08;
+    // Ease down over four beats, linger for two, then accelerate into the downbeat.
+    const beat=(music?.beats??seconds*2)%16;
+    const ramp=max(0,min(1,min((beat-8)/4,(16-beat)/2)));
+    const slow=ramp*ramp*(3-2*ramp);
+    const pace=.72+.36*b+.28*(music?.kick??0)+.16*m;
+    const target=.25+(pace-.25)*(1-slow);
+    clip.rate+=(target-clip.rate)*(target>clip.rate?.52:.32);
+    const rate=Math.round(clip.rate*20)/20;
+    if(Math.abs(video.playbackRate-rate)>.025){
+      try{video.playbackRate=rate;}catch{clip.fixed=true;}
+    }
+  }
+  const scale=min(w/video.videoWidth,h/video.videoHeight);
+  const width=video.videoWidth*scale,height=video.videoHeight*scale;
+  const x=-width/2,y=-height/2;
   c.save();
+  c.drawImage(video,x,y,width,height);
+  // Tint the white light trails and the footage together.
+  const kick=music?.kick??0;
+  const pulse=min(1,.6*b+.7*kick);
+  const unit=height/540;
   c.globalCompositeOperation='lighter';
-  if(!cheetahSheet && typeof Image!=='undefined'){
-    cheetahSheet=new Image();
-    cheetahSheet.src='/ceetah.png?v=24';
+  // Follow the two paw strikes and the wake already visible in the footage.
+  // Stagger lifetimes independently of the video loop.
+  c.fillStyle='#fff';
+  for(let i=0;i<200;i++){
+    const wake=i>=144;
+    const grain=(i*67%149)/149;
+    const cycle=clip.elapsed/(1.65+1.55*grain)+i*.618034;
+    const age=cycle%1;
+    const seed=i*137+Math.floor(cycle)*71;
+    const lift=.5+.5*sin(seed*1.73);
+    // Keep the extra wake left of the tail, including its lateral drift.
+    const source=i%5<2?.265:i%5<4?-.105:-.29;
+    const px=wake
+      ? -.39+.031*sin(seed*3.1)-age*(.045+.032*grain)+.006*age*sin(seed+age*8)
+      : source+.055*sin(seed*3.1)-age*(.12+.22*grain)+.014*age*sin(seed+age*8);
+    const py=.173+.013*cos(seed)-(.055+.135*lift)*(2*age-age*age)
+      +.012*age*sin(seed*2+age*9);
+    const fade=min(1,age*9)*(1-age*age);
+    c.globalAlpha=fade*(.22+.39*grain+.13*pulse)*(wake?.78:1);
+    pearl(c,px*width,py*height,max(.55,unit*(.52+.92*grain*grain)));
   }
-  if(cheetahSheet?.complete && cheetahSheet.naturalWidth){
-    // Start at pose 01 after loading. Never skip poses to catch up after a stall.
-    let clock=cheetahClocks.get(c);
-    if(!clock || seconds<clock.last){
-      clock={last:seconds,phase:0};
-      cheetahClocks.set(c,clock);
+  const headX=width*.275;
+  // A shared launch clock keeps the spacing steady even when the beat changes.
+  const clock=clip.elapsed/.28;
+  const stride=w*.30;
+  const latest=Math.floor(clock);
+  c.fillStyle='#fff';
+  const size=max(1,unit*1.25);
+  // Keep each random start fixed until the line leaves the screen.
+  const launchOffset=(id:number)=>{
+    const seed=sin(id*12.9898)*43758.5453;
+    return max(0,seed-Math.floor(seed)-.4);
+  };
+  // Interleave four shorter lanes above the tail, below the main group.
+  for(let age=0;age<8 && age<=latest;age++){
+    const id=latest-age;
+    for(let lane=0;lane<2;lane++){
+      const lower=lane===1;
+      if(lower && age>=4)continue;
+      const row=(id*3)%4;
+      const origin=lower
+        ? -width*(.185+.022*row+.12*launchOffset(id+101))
+        : headX-width*.35*launchOffset(id);
+      const travel=(clock-id-lane*.5)*stride;
+      const reach=origin+w/2+width*(.01+.04*((id*7+3)%13)/12);
+      const length=min(travel,reach);
+      const left=origin-travel;
+      if(length<=0 || left+length<=-w/2)continue;
+      const lineY=-height*(lower ? .231-.013*row : .245+.095*((id*5)%8)/7);
+      c.globalAlpha=.72+.25*pulse;
+      c.fillRect(left,lineY-size/2,length,size);
     }
-    const fps=max(18,min(36,(music?.bpm ?? 60)*.3));
-    if(!still) clock.phase=(clock.phase+min(1,(seconds-clock.last)*fps))%24;
-    clock.last=seconds;
-    const frame=Math.floor(clock.phase+1e-8)%24;
-    const col=frame%6, row=Math.floor(frame/6);
-    const unit=cheetahSheet.naturalWidth/780;
-    const sx=Math.round(cheetahEdges[col]*unit);
-    const sw=Math.round(cheetahEdges[col+1]*unit)-sx;
-    const sh=cheetahSheet.naturalHeight/4;
-    // All numbers sit above the artwork. Use one scale for every pose.
-    const sy=Math.round((row+.24)*sh);
-    const height=Math.floor((row+1)*sh)-sy;
-    const zoom=.675*min(w/(143*unit),h/sh);
-    // Fine soil lifts behind the paws and drifts independently of stride speed.
-    const size=sh*zoom;
-    for(let i=1;i<=320;i++){
-      const grain=(i*137%331)/331;
-      const age=(i*.618034+seconds/(1.6+grain*1.3))%1;
-      const lift=(i*79%337)/337;
-      const source=i%3===0?.34:-.08;
-      const x=source+.16*sin(i*31)-age*(.66+.78*grain);
-      const y=.238+.019*sin(i*17)-age*(.12+.32*lift*lift)+.14*age*age
-        +.025*age*sin(i+seconds*2);
-      const fade=min(1,age*12)*(1-age)*(1-age);
-      c.fillStyle=ink(26+grain*16,58+lift*22,fade*(.24+.38*grain+.12*b));
-      pearl(c,x*size,y*size,max(.35,size*(.00065+.00165*grain*grain)));
-    }
-    c.drawImage(cheetahSheet,sx,sy,sw,height,-sw*zoom/2,-sh*zoom*.31,sw*zoom,height*zoom);
   }
+  // Size the cycle for the longest path so shorter lines exit before relaunch.
+  const bottom=-.192;
+  const floorY=.173;
+  const startX=-width*.42;
+  const cycleLength=2*(startX+w/2)+.012*width;
+  for(let row=0;row<5;row++){
+    const cycle=clock*stride/cycleLength+(row*2%5)/5;
+    const pass=Math.floor(cycle);
+    const origin=startX-width*.065*launchOffset(pass*5+row+211);
+    const lineY=height*(bottom+(floorY-bottom)*(row+1)/5);
+    const reach=origin+w/2+.012*width;
+    const travel=(cycle-pass)*cycleLength;
+    const length=min(travel,reach);
+    if(origin-travel+length<=-w/2)continue;
+    c.globalAlpha=.72+.25*pulse;
+    c.fillRect(origin-travel,lineY-size/2,length,size);
+  }
+  c.globalAlpha=1;
+  c.globalCompositeOperation='multiply';
+  const tint=c.createLinearGradient(x,-height*.16,-x,height*.16);
+  const hue=173+seconds*12+t*5+12*m;
+  const light=min(72,52+14*pulse+4*a);
+  for(let i=0;i<7;i++)tint.addColorStop(i/6,ink((hue+i*360/7)%360,light));
+  c.fillStyle=tint;
+  c.fillRect(-w/2,y,w,height);
   c.restore();
 };
 

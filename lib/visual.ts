@@ -1,7 +1,7 @@
 import { createMusic } from './music.ts';
 import { translucent } from './visual-color.ts';
 import { createAmbient } from './ambient.ts';
-import { kineticScenes } from './kinetic-scenes.ts';
+import { attachCheetah, kineticScenes } from './kinetic-scenes.ts';
 import { extraScenes as previousScenes } from './extra-scenes.ts';
 const extraScenes = [...previousScenes,...kineticScenes];
 const { sin, cos, PI, exp, min, max } = Math;
@@ -99,6 +99,7 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
   const renderer=rendererIds[index];
   const scene=renderer-2;
   const extra=extraScenes[renderer-originals.length];
+  const clip=extra?.name==='Cheetah'?attachCheetah(ctx,refresh,fail):null;
   const warpPalette=scene===2 ? createWarpPalette(onInitialColor) : null;
   const levels=new Float32Array(1024), peaks=new Float32Array(1024);
   const fft=new Float32Array(1024);
@@ -128,7 +129,7 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
   }
   function render(now:number) {
     frame=0;
-    if(!visible || !w || !h) return;
+    if(!visible || !w || !h){clip?.pause();return;}
     const still=paused || !!reduced?.matches;
     const meter=signal();
     if(!still) frame=requestAnimationFrame(draw);
@@ -174,14 +175,14 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
     if(!limited)canvas.style.filter=`hue-rotate(${hue.toFixed(2)}deg)`;
     ctx.setTransform(canvas.width/w,0,0,canvas.height/h,canvas.width/2,canvas.height/2);
     ctx.globalCompositeOperation='source-over';
-    ctx.fillStyle='#04050b';ctx.fillRect(-w/2,-h/2,w,h);
+    ctx.fillStyle=clip?'#000':'#04050b';ctx.fillRect(-w/2,-h/2,w,h);
     const safeW=max(1,w*.92), safeH=max(1,h-top-bottom);
     if(extra){
       ctx.save();
       ctx.globalAlpha=1;
       if(extra.name!=='Opal' && extra.name!=='Vortex' && extra.name!=='Moiré') ctx.translate(0,(top-bottom)/2);
       painted=true;
-      extra.draw(ctx,w,extra.name==='Caldera'?safeH:h,min(safeW,safeH)/2,t,bass,mid,high,hueTime,still || sync?.running===false,music);
+      extra.draw(ctx,w,clip || extra.name==='Caldera'?safeH:h,min(safeW,safeH)/2,t,bass,mid,high,hueTime,still || sync?.running===false,music);
       ctx.restore();
       return;
     }
@@ -299,6 +300,7 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
   });
   function destroy(){
     stopped=true;
+    clip?.destroy();
     cancelAnimationFrame(frame);
     canvas.style.removeProperty('filter');
     resize?.disconnect();
@@ -325,6 +327,7 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
     resize:resizeCanvas,
     pause(value:boolean){
       paused=value;
+      if(value)clip?.pause();
       // Keep every pixel intact, including the pending first paint after a resize.
       if(value && extra && 'freezeFrame' in extra && extra.freezeFrame){
         if(painted) cancelAnimationFrame(frame);

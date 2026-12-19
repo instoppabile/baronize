@@ -912,6 +912,7 @@ exports.extraScenes = [
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.kineticScenes = void 0;
+exports.attachCheetah = attachCheetah;
 var sin = Math.sin, cos = Math.cos, PI = Math.PI, min = Math.min, max = Math.max, sqrt = Math.sqrt;
 var tau = 2 * PI;
 var ink = function (h, l, a) {
@@ -1711,51 +1712,150 @@ var vortex = function (c, w, h, r, t, b, m, a, s, still, music) {
         c.fill();
     }
 };
-var cheetahSheet;
-var cheetahEdges = [0, 143, 271, 399, 527, 655, 780];
-var cheetahClocks = new WeakMap();
+var clips = new WeakMap();
+function attachCheetah(c, refresh, fail) {
+    var video = document.createElement('video');
+    video.muted = true;
+    video.loop = true;
+    video.playsInline = true;
+    video.onloadeddata = refresh;
+    video.onerror = fail;
+    clips.set(c, { video: video, last: 0, elapsed: 0, rate: 1, nextUpdate: 0, fixed: false });
+    video.src = '/cheetah.mp4';
+    return {
+        pause: function () { video.pause(); },
+        destroy: function () {
+            clips.delete(c);
+            video.onerror = video.onloadeddata = null;
+            video.pause();
+            video.removeAttribute('src');
+            video.load();
+        }
+    };
+}
 var cheetah = function (c, w, h, r, t, b, m, a, seconds, still, music) {
-    var _a;
+    var _a, _b, _c, _d;
+    var clip = clips.get(c);
+    if (!clip)
+        return;
+    var video = clip.video;
+    if (still) {
+        if (!video.paused)
+            video.pause();
+    }
+    else if (video.paused && !video.error) {
+        (_a = video.play()) === null || _a === void 0 ? void 0 : _a.catch(function () { });
+    }
+    if (video.readyState < 2 || !video.videoWidth || !video.videoHeight)
+        return;
+    var position = video.currentTime;
+    var delta = position - clip.last;
+    if (delta < 0 && Number.isFinite(video.duration))
+        delta += video.duration;
+    clip.elapsed += max(0, delta);
+    clip.last = position;
+    if (!still && !clip.fixed && seconds >= clip.nextUpdate) {
+        clip.nextUpdate = seconds + .08;
+        var beat = ((_b = music === null || music === void 0 ? void 0 : music.beats) !== null && _b !== void 0 ? _b : seconds * 2) % 16;
+        var ramp = max(0, min(1, min((beat - 8) / 4, (16 - beat) / 2)));
+        var slow = ramp * ramp * (3 - 2 * ramp);
+        var pace = .72 + .36 * b + .28 * ((_c = music === null || music === void 0 ? void 0 : music.kick) !== null && _c !== void 0 ? _c : 0) + .16 * m;
+        var target = .25 + (pace - .25) * (1 - slow);
+        clip.rate += (target - clip.rate) * (target > clip.rate ? .52 : .32);
+        var rate = Math.round(clip.rate * 20) / 20;
+        if (Math.abs(video.playbackRate - rate) > .025) {
+            try {
+                video.playbackRate = rate;
+            }
+            catch (_e) {
+                clip.fixed = true;
+            }
+        }
+    }
+    var scale = min(w / video.videoWidth, h / video.videoHeight);
+    var width = video.videoWidth * scale, height = video.videoHeight * scale;
+    var x = -width / 2, y = -height / 2;
     c.save();
+    c.drawImage(video, x, y, width, height);
+    var kick = (_d = music === null || music === void 0 ? void 0 : music.kick) !== null && _d !== void 0 ? _d : 0;
+    var pulse = min(1, .6 * b + .7 * kick);
+    var unit = height / 540;
     c.globalCompositeOperation = 'lighter';
-    if (!cheetahSheet && typeof Image !== 'undefined') {
-        cheetahSheet = new Image();
-        cheetahSheet.src = '/ceetah.png?v=24';
+    c.fillStyle = '#fff';
+    for (var i = 0; i < 200; i++) {
+        var wake = i >= 144;
+        var grain = (i * 67 % 149) / 149;
+        var cycle = clip.elapsed / (1.65 + 1.55 * grain) + i * .618034;
+        var age = cycle % 1;
+        var seed = i * 137 + Math.floor(cycle) * 71;
+        var lift = .5 + .5 * sin(seed * 1.73);
+        var source = i % 5 < 2 ? .265 : i % 5 < 4 ? -.105 : -.29;
+        var px = wake
+            ? -.39 + .031 * sin(seed * 3.1) - age * (.045 + .032 * grain) + .006 * age * sin(seed + age * 8)
+            : source + .055 * sin(seed * 3.1) - age * (.12 + .22 * grain) + .014 * age * sin(seed + age * 8);
+        var py = .173 + .013 * cos(seed) - (.055 + .135 * lift) * (2 * age - age * age)
+            + .012 * age * sin(seed * 2 + age * 9);
+        var fade = min(1, age * 9) * (1 - age * age);
+        c.globalAlpha = fade * (.22 + .39 * grain + .13 * pulse) * (wake ? .78 : 1);
+        pearl(c, px * width, py * height, max(.55, unit * (.52 + .92 * grain * grain)));
     }
-    if ((cheetahSheet === null || cheetahSheet === void 0 ? void 0 : cheetahSheet.complete) && cheetahSheet.naturalWidth) {
-        var clock = cheetahClocks.get(c);
-        if (!clock || seconds < clock.last) {
-            clock = { last: seconds, phase: 0 };
-            cheetahClocks.set(c, clock);
+    var headX = width * .275;
+    var clock = clip.elapsed / .28;
+    var stride = w * .30;
+    var latest = Math.floor(clock);
+    c.fillStyle = '#fff';
+    var size = max(1, unit * 1.25);
+    var launchOffset = function (id) {
+        var seed = sin(id * 12.9898) * 43758.5453;
+        return max(0, seed - Math.floor(seed) - .4);
+    };
+    for (var age = 0; age < 8 && age <= latest; age++) {
+        var id = latest - age;
+        for (var lane = 0; lane < 2; lane++) {
+            var lower = lane === 1;
+            if (lower && age >= 4)
+                continue;
+            var row = (id * 3) % 4;
+            var origin = lower
+                ? -width * (.185 + .022 * row + .12 * launchOffset(id + 101))
+                : headX - width * .35 * launchOffset(id);
+            var travel = (clock - id - lane * .5) * stride;
+            var reach = origin + w / 2 + width * (.01 + .04 * ((id * 7 + 3) % 13) / 12);
+            var length = min(travel, reach);
+            var left = origin - travel;
+            if (length <= 0 || left + length <= -w / 2)
+                continue;
+            var lineY = -height * (lower ? .231 - .013 * row : .245 + .095 * ((id * 5) % 8) / 7);
+            c.globalAlpha = .72 + .25 * pulse;
+            c.fillRect(left, lineY - size / 2, length, size);
         }
-        var fps = max(18, min(36, ((_a = music === null || music === void 0 ? void 0 : music.bpm) !== null && _a !== void 0 ? _a : 60) * .3));
-        if (!still)
-            clock.phase = (clock.phase + min(1, (seconds - clock.last) * fps)) % 24;
-        clock.last = seconds;
-        var frame = Math.floor(clock.phase + 1e-8) % 24;
-        var col = frame % 6, row = Math.floor(frame / 6);
-        var unit = cheetahSheet.naturalWidth / 780;
-        var sx = Math.round(cheetahEdges[col] * unit);
-        var sw = Math.round(cheetahEdges[col + 1] * unit) - sx;
-        var sh = cheetahSheet.naturalHeight / 4;
-        var sy = Math.round((row + .24) * sh);
-        var height = Math.floor((row + 1) * sh) - sy;
-        var zoom = .675 * min(w / (143 * unit), h / sh);
-        var size = sh * zoom;
-        for (var i = 1; i <= 320; i++) {
-            var grain = (i * 137 % 331) / 331;
-            var age = (i * .618034 + seconds / (1.6 + grain * 1.3)) % 1;
-            var lift = (i * 79 % 337) / 337;
-            var source = i % 3 === 0 ? .34 : -.08;
-            var x = source + .16 * sin(i * 31) - age * (.66 + .78 * grain);
-            var y = .238 + .019 * sin(i * 17) - age * (.12 + .32 * lift * lift) + .14 * age * age
-                + .025 * age * sin(i + seconds * 2);
-            var fade = min(1, age * 12) * (1 - age) * (1 - age);
-            c.fillStyle = ink(26 + grain * 16, 58 + lift * 22, fade * (.24 + .38 * grain + .12 * b));
-            pearl(c, x * size, y * size, max(.35, size * (.00065 + .00165 * grain * grain)));
-        }
-        c.drawImage(cheetahSheet, sx, sy, sw, height, -sw * zoom / 2, -sh * zoom * .31, sw * zoom, height * zoom);
     }
+    var bottom = -.192;
+    var floorY = .173;
+    var startX = -width * .42;
+    var cycleLength = 2 * (startX + w / 2) + .012 * width;
+    for (var row = 0; row < 5; row++) {
+        var cycle = clock * stride / cycleLength + (row * 2 % 5) / 5;
+        var pass = Math.floor(cycle);
+        var origin = startX - width * .065 * launchOffset(pass * 5 + row + 211);
+        var lineY = height * (bottom + (floorY - bottom) * (row + 1) / 5);
+        var reach = origin + w / 2 + .012 * width;
+        var travel = (cycle - pass) * cycleLength;
+        var length = min(travel, reach);
+        if (origin - travel + length <= -w / 2)
+            continue;
+        c.globalAlpha = .72 + .25 * pulse;
+        c.fillRect(origin - travel, lineY - size / 2, length, size);
+    }
+    c.globalAlpha = 1;
+    c.globalCompositeOperation = 'multiply';
+    var tint = c.createLinearGradient(x, -height * .16, -x, height * .16);
+    var hue = 173 + seconds * 12 + t * 5 + 12 * m;
+    var light = min(72, 52 + 14 * pulse + 4 * a);
+    for (var i = 0; i < 7; i++)
+        tint.addColorStop(i / 6, ink((hue + i * 360 / 7) % 360, light));
+    c.fillStyle = tint;
+    c.fillRect(-w / 2, y, w, height);
     c.restore();
 };
 exports.kineticScenes = [
@@ -1897,6 +1997,7 @@ function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rh
     var renderer = rendererIds[index];
     var scene = renderer - 2;
     var extra = extraScenes[renderer - originals.length];
+    var clip = (extra === null || extra === void 0 ? void 0 : extra.name) === 'Cheetah' ? (0, kinetic_scenes_ts_1.attachCheetah)(ctx, refresh, fail) : null;
     var warpPalette = scene === 2 ? createWarpPalette(onInitialColor) : null;
     var levels = new Float32Array(1024), peaks = new Float32Array(1024);
     var fft = new Float32Array(1024);
@@ -1934,8 +2035,10 @@ function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rh
     function render(now) {
         var _a;
         frame = 0;
-        if (!visible || !w || !h)
+        if (!visible || !w || !h) {
+            clip === null || clip === void 0 ? void 0 : clip.pause();
             return;
+        }
         var still = paused || !!(reduced === null || reduced === void 0 ? void 0 : reduced.matches);
         var meter = signal();
         if (!still)
@@ -1993,7 +2096,7 @@ function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rh
             canvas.style.filter = "hue-rotate(".concat(hue.toFixed(2), "deg)");
         ctx.setTransform(canvas.width / w, 0, 0, canvas.height / h, canvas.width / 2, canvas.height / 2);
         ctx.globalCompositeOperation = 'source-over';
-        ctx.fillStyle = '#04050b';
+        ctx.fillStyle = clip ? '#000' : '#04050b';
         ctx.fillRect(-w / 2, -h / 2, w, h);
         var safeW = max(1, w * .92), safeH = max(1, h - top - bottom);
         if (extra) {
@@ -2002,7 +2105,7 @@ function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rh
             if (extra.name !== 'Opal' && extra.name !== 'Vortex' && extra.name !== 'Moiré')
                 ctx.translate(0, (top - bottom) / 2);
             painted = true;
-            extra.draw(ctx, w, extra.name === 'Caldera' ? safeH : h, min(safeW, safeH) / 2, t, bass, mid, high, hueTime, still || (sync === null || sync === void 0 ? void 0 : sync.running) === false, music);
+            extra.draw(ctx, w, clip || extra.name === 'Caldera' ? safeH : h, min(safeW, safeH) / 2, t, bass, mid, high, hueTime, still || (sync === null || sync === void 0 ? void 0 : sync.running) === false, music);
             ctx.restore();
             return;
         }
@@ -2144,6 +2247,7 @@ function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rh
     function destroy() {
         var _a;
         stopped = true;
+        clip === null || clip === void 0 ? void 0 : clip.destroy();
         cancelAnimationFrame(frame);
         canvas.style.removeProperty('filter');
         resize === null || resize === void 0 ? void 0 : resize.disconnect();
@@ -2178,6 +2282,8 @@ function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rh
         resize: resizeCanvas,
         pause: function (value) {
             paused = value;
+            if (value)
+                clip === null || clip === void 0 ? void 0 : clip.pause();
             if (value && extra && 'freezeFrame' in extra && extra.freezeFrame) {
                 if (painted)
                     cancelAnimationFrame(frame);
