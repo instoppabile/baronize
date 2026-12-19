@@ -31,11 +31,14 @@ test('TV: default pointer steering, held arrows, playlist boundaries, visuals an
   const sandbox={el,document,window:{innerWidth:1920,addEventListener(k:string,f:Listener){handlers[k]=f}},linkInput:el('v'),
     location:{search:''},visualsOn:false,Date:{now:()=>clock},setVisuals(on:boolean){ctx.visualsOn=on},togglePlayback(){playing=!playing},frame:null as object|null,clearTimeout(){},setTimeout(){},
     trackIndex:0,queueState(){ctx.songs=Array.from({length:21},(_,i)=>'song'+(i+1))}};
+  Object.assign(el('home'),{insertBefore(){}});
+  Object.assign(el('lookup'),{appendChild(){}});
+  el('closePanel').click=()=>el('closePanel').onclick?.({clientX:0,clientY:0});
   el('search').children=[el('q')];
   el('home').children=[el('q'),el('mine1'),el('community1')];
   el('homeMine').children=[el('mine1')];
   el('homeCommunity').children=[el('community1')];
-  el('menu').children=[el('searchPage'),el('linkPage')];
+  el('menu').children=['searchPage','linkPage','minePage','usersPage','infoPage','tipsPage'].map(el);
   el('links').children=[el('v')];
   el('searchPage').click=()=>el('searchPage').onclick?.({clientX:0,clientY:0});
   el('linkPage').click=()=>el('linkPage').onclick?.({clientX:0,clientY:0});
@@ -114,8 +117,38 @@ test('TV: default pointer steering, held arrows, playlist boundaries, visuals an
   assert.equal(document.body.className,'cinema');
   assert.equal(ctx.frame,video);
   assert.equal(playing,true);
+  press('ArrowRight');
+  assert.equal(el('overlay').hidden,false);
+  assert.equal(el('lookup').hidden,false);
+  assert.equal(document.activeElement.id,'q');
+  assert.equal(ctx.frame,video);
+  assert.equal(playing,true);
+  press('ArrowUp');
+  press('Enter');
+  assert.equal(el('overlay').hidden,true);
+  assert.equal(document.activeElement.id,'watch');
+  assert.equal(ctx.frame,video);
+  assert.equal(playing,true);
   ctx.frame=null;
   ctx.show(0);
+  press('ArrowLeft');
+  press('Enter');
+  assert.equal(el('overlay').hidden,false);
+  assert.equal(document.activeElement.id,'q');
+  press('ArrowUp');
+  assert.equal(document.activeElement.id,'closePanel');
+  press('Enter');
+  assert.equal(el('overlay').hidden,true);
+  assert.equal(document.activeElement.id,'q');
+  press('ArrowLeft');
+  press('ArrowDown');
+  press('Enter');
+  assert.equal(document.activeElement.id,'v');
+  press('ArrowUp');
+  assert.equal(document.activeElement.id,'closePanel');
+  press('Escape');
+  assert.equal(el('overlay').hidden,true);
+  assert.equal(document.activeElement.id,'q');
   const move=(clientX:number,clientY:number,dt=20)=>{
     clock+=dt;
     handlers.mousemove({clientX,clientY,preventDefault(){},stopImmediatePropagation(){}});
@@ -161,4 +194,62 @@ test('TV: default pointer steering, held arrows, playlist boundaries, visuals an
     handlers.mousemove({clientX:1919,clientY:110,movementX,preventDefault(){},stopImmediatePropagation(){}});
   }
   assert.equal(document.activeElement.id,'mine3');
+  // Home uses local length for personal history and server pagination for users.
+  const opened:string[]=[];
+  Object.assign(ctx,{
+    pageSize:20,myItems:cards.map(card=>({videoId:card.id})),
+    myVideos(page:number){opened.push('mine:'+page)},
+    recent(page:number){opened.push('users:'+page)}
+  });
+  for(const id of ['homeMine','homeCommunity']){
+    const box=el(id);
+    Object.assign(box,{appendChild(button:MockNode){
+      button.offsetWidth=100;button.parentNode=box;
+      button.focus=()=>{document.activeElement=button};
+      button.click=()=>button.onclick?.({clientX:0,clientY:0});
+      box.children.push(button);
+    }});
+  }
+  runInNewContext('renderHomeMine()',ctx);
+  assert.equal(el('homeMine').children.length,20);
+  runInNewContext('myItems.push({videoId:"extra"});renderHomeMine();renderHomeHistory(el("homeCommunity"),myItems.slice(0,20).map(item=>({videoId:"user"+item.videoId})),true,3,"")',ctx);
+  for(const id of ['homeMine','homeCommunity']){
+    ctx.show(0);
+    const row=el(id).children;
+    assert.equal(row.length,21);
+    row[19].focus();
+    press('ArrowRight');
+    assert.equal(document.activeElement,row[20]);
+    press('Enter');
+  }
+  assert.deepEqual(opened,['mine:2','users:2']);
+  let pending:{onload():void}|undefined;
+  Object.assign(ctx,{XMLHttpRequest:class {
+    status=200;
+    responseText='{"methods":[],"svg":""}';
+    onload=()=>{};
+    open(){}
+    send(){pending=this;}
+  }});
+  for(const name of ['mine','users']){
+    Object.assign(el(name),{querySelector(){return el(name+'Nav')}});
+  }
+  for(const [index,id] of ['lookup','links','mine','users','info','coffee'].entries()){
+    ctx.show(0);
+    press('ArrowLeft');
+    for(let i=0;i<index;i++)press('ArrowDown');
+    const item=el('menu').children[index];
+    item.click=()=>item.onclick?.({clientX:0,clientY:0});
+    press('Enter');
+    assert.equal(el(id).hidden,false);
+    assert.equal(el('overlay').hidden,false);
+    press('ArrowUp');
+    assert.equal(document.activeElement.id,'closePanel');
+    press('Enter');
+    assert.equal(el('overlay').hidden,true);
+    assert.equal(document.activeElement.id,'q');
+  }
+  assert.ok(pending);
+  pending.onload();
+  assert.equal(document.activeElement.id,'q');
 });

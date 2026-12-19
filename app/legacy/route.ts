@@ -87,16 +87,16 @@ export function GET(request: Request) {
     <button>${t('Cerca','Search')}</button><button>Link</button>
     <button>${t('La mia cronologia','My history')}</button>
     <button>${t('Cronologia utenti','User history')}</button>
-    <button>Info</button><a href="/tips?tv=1&amp;lang=${locale}">Buy me a coffee</a>
+    <button>Info</button><button>Buy me a coffee</button>
   </aside>
   <div id="keys" hidden></div>
   <main>
     <section id="home" class="browse">
       <h1>${t('Cerca su YouTube','Search YouTube')}</h1>
-      <form id="search"><input id="q" maxlength="120" placeholder="${t('Titolo o artista','Title or artist')}" autocomplete="off">
+      <div id="searchArea"><form id="search"><input id="q" maxlength="120" placeholder="${t('Titolo o artista','Title or artist')}" autocomplete="off">
       <button class="go" id="find">${t('Cerca','Search')}</button>
     </form>
-      <div id="suggest"></div><div class="rail" id="results" aria-live="polite"></div>
+      <div id="suggest"></div><div class="rail" id="results" aria-live="polite"></div></div>
       <div id="homeVideos">
         <h2>${t('I miei video','My videos')}</h2>
         <div class="rail" id="homeMine"></div>
@@ -104,6 +104,9 @@ export function GET(request: Request) {
         <div class="rail" id="homeCommunity">${t('Caricamento…','Loading…')}</div>
       </div>
     </section>
+    <div id="overlay" role="dialog" aria-modal="true" aria-labelledby="closePanel" hidden>
+      <button id="closePanel">${t('Chiudi','Close')}</button>
+      <section id="lookup" hidden></section>
     <section id="links" hidden><h1>Link YouTube</h1>
       <form id="link"><input id="v" maxlength="2048" placeholder="Link o ID del video" value="${escapeAttribute(value)}">
       <button id="copyInput" type="button" title="Copia link YouTube">${copyIcon}</button>
@@ -117,8 +120,12 @@ export function GET(request: Request) {
     <nav><button id="prev">Precedente</button> <span id="page"></span> <button id="next">Successiva</button>
     <button id="refresh">Aggiorna</button></nav></section>
     <section id="info" hidden><h1>Baronize TV</h1><p>${description}</p>
-    <p>${t('OK mette in pausa o riprende. Su apre gli effetti, Sinistra e Destra li cambiano. Giù torna al video e un altro Giù apre la playlist. Sinistra dal video apre il menu.','OK pauses or resumes. Up opens visuals, Left and Right change them. Down returns to video and another Down opens the playlist. Left from video opens the menu.')}</p>
+    <p>${t('OK mette in pausa o riprende. Su apre gli effetti, Sinistra e Destra li cambiano. Giù torna al video e un altro Giù apre la playlist. Dal video, Sinistra apre il menu e Destra apre la ricerca.','OK pauses or resumes. Up opens visuals, Left and Right change them. Down returns to video and another Down opens the playlist. During playback, Left opens the menu and Right opens search.')}</p>
     <a href="${languageHref(locale==='it'?'en':'it')}">${t('English','Italiano')}</a></section>
+    <section id="coffee" hidden><h1>Buy me a coffee</h1>
+      <div id="methods"></div><div id="code" role="status"></div>
+    </section>
+    </div>
   </main>
   <section id="watch" tabindex="-1" ${id?'':'hidden'}>
     <div id="slot">${id ? render`<iframe id="video" title="Video YouTube" allowfullscreen allow="autoplay; encrypted-media; fullscreen" referrerpolicy="strict-origin-when-cross-origin" src="${src}"></iframe>` : ''}</div>
@@ -418,7 +425,7 @@ const client = String.raw`
       current=data.page;renderCards(box,data.items,'Nessun video recente.');
       el('page').textContent='Pagina '+current+' di '+(data.pages||1);
       el('prev').disabled=current<=1;el('next').disabled=current>=data.pages;
-      if(section===3&&!menuOpen()&&!inVideo())focus(box.firstElementChild);
+      if(section===3&&panelOpen&&!menuOpen()&&document.activeElement!==el('closePanel'))focus(box.firstElementChild);
     });
   }
   el('search').onsubmit=function(e){
@@ -435,7 +442,7 @@ const client = String.raw`
       rememberQuery(query);el('suggest').textContent='';
       renderCards(box,data.results,'Nessun risultato.');
       var first=box.querySelector('.card');
-      if(first && !inVideo() && !menuOpen() && section===0 && keys.hidden)focus(first);
+      if(first && document.activeElement!==el('closePanel') && !inVideo() && !menuOpen() && section===0 && keys.hidden)focus(first);
     });
   };
   el('prev').onclick=function(){recent(current-1);};
@@ -454,7 +461,7 @@ const client = String.raw`
   request('recent?page=1',null,function(error,data){
     var box=el('homeCommunity');
     if(error){box.textContent=error;return;}
-    renderCards(box,data.items,english?'No community videos yet.':'Nessun video della community.');
+    renderHomeHistory(box,data.items,data.pages>1,3,english?'No community videos yet.':'Nessun video della community.');
   });
   show(el('invalid').hidden?0:1);
   if(frame)cinema();

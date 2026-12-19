@@ -57,9 +57,17 @@ export async function GET(request: Request) {
     : crypto;
   const selected = methods.find(method => method.id === params.get('method')) ?? methods[0];
   const title = t('Offrimi un caffè', 'Buy me a coffee');
-  const qr = selected ? '<div class="qr">' + await QRCode.toString(selected.payload, {
+  const svg = selected ? await QRCode.toString(selected.payload, {
     type: 'svg', margin: 4, errorCorrectionLevel: 'L',
-  }) + '</div>' : '';
+  }) : '';
+  const qr = svg ? '<div class="qr">' + svg + '</div>' : '';
+  if (tv && params.get('panel') === '1') {
+    return Response.json({
+      methods: methods.map(({id,label}) => ({id,label})),
+      selected: selected?.id,
+      svg,
+    }, {headers: {'Cache-Control':'private, no-store'}});
+  }
   const home = tv ? '/legacy?lang=' + locale : '/' + locale;
   let content = '';
   if (tv && selected) {
