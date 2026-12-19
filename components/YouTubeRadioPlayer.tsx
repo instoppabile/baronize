@@ -11,6 +11,7 @@ export default function YouTubeRadioPlayer({ source, onPlaybackChange, onTrack, 
   const { locale, t } = useLanguage();
   const container = useRef<HTMLDivElement>(null), player = useRef<YTPlayer | null>(null);
   const [single, setSingle] = useState(!source.playlistId), [message, setMessage] = useState(t('Caricamento del Mix…', 'Loading Mix…'));
+  const [upcoming, setUpcoming] = useState('');
   const [ready, setReady] = useState(false);
   useEffect(() => {
     function updateTrack(target: YTPlayer) {
@@ -20,7 +21,29 @@ export default function YouTubeRadioPlayer({ source, onPlaybackChange, onTrack, 
     let disposed = false;
     let advanceTimer: ReturnType<typeof setTimeout> | undefined;
     let probe: ReturnType<typeof setTimeout> | undefined;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let nextId = '', label = '';
+    function checkNext(target: YTPlayer) {
+      const remaining = target.getDuration() - target.getCurrentTime();
+      if (!(remaining > 0 && remaining <= 25) || target.getPlayerState() !== 1) {
+        setUpcoming('');
+        return;
+      }
+      const index = target.getPlaylistIndex();
+      const id = index >= 0 ? target.getPlaylist()?.[index + 1] || '' : '';
+      if (id !== nextId) {
+        nextId = id;
+        label = '';
+        if (id) void fetch('/api/youtube/titles?ids=' + encodeURIComponent(id))
+          .then(response => response.json())
+          .then(data => {
+            if (!disposed && nextId === id) label = data.upcoming?.[id] || data.titles?.[id] || '';
+          }).catch(() => {});
+      }
+      setUpcoming(remaining <= 10 ? label : '');
+    }
     const host = container.current!;
+    setUpcoming('');
     setReady(false);
     onPlaybackChange?.(false);
     setMessage(single ? t("Riproduzione del singolo video.", "Playing a single video.") : source.experimentalRadio ? t("Tentativo Mix automatico: dipende dalla disponibilità su YouTube.", "Trying an automatic Mix, subject to YouTube availability.") : t('Caricamento della playlist del link…', 'Loading the linked playlist…'));
@@ -46,7 +69,10 @@ export default function YouTubeRadioPlayer({ source, onPlaybackChange, onTrack, 
           if (event.data === 1 || event.data === 2) clearTimeout(probe);
           updateTrack(event.target);
           onPlaybackChange?.(event.data === 1);
+          clearInterval(timer);
+          setUpcoming('');
           if (single) return;
+          if (event.data === 1) timer = setInterval(() => checkNext(event.target), 400);
           if (event.data === 1) {
             clearTimeout(advanceTimer);
             const items = event.target.getPlaylist() || [];
@@ -67,6 +93,8 @@ export default function YouTubeRadioPlayer({ source, onPlaybackChange, onTrack, 
         },
         onError(event) {
           if (disposed) return;
+          clearInterval(timer);
+          setUpcoming('');
           clearTimeout(probe);
           clearTimeout(advanceTimer);
           onPlaybackChange?.(false);
@@ -79,12 +107,18 @@ export default function YouTubeRadioPlayer({ source, onPlaybackChange, onTrack, 
         onAutoplayBlocked() { if (!disposed) { clearTimeout(probe); onPlaybackChange?.(false); setMessage(t("Il browser ha bloccato l’avvio automatico. Premi Play nel player per iniziare.", "Autoplay was blocked. Press Play in the player to start.")); } },
       } });
     }).catch(error => { if (!disposed) setMessage(locale === 'it' && error instanceof Error ? error.message : t("Player non disponibile.", "Player unavailable.")); });
-    return () => { disposed = true; onTrack(null); clearTimeout(probe); clearTimeout(advanceTimer); player.current?.destroy(); player.current = null; host.replaceChildren(); onPlaybackChange?.(false); };
+    return () => { disposed = true; clearInterval(timer); onTrack(null); clearTimeout(probe); clearTimeout(advanceTimer); player.current?.destroy(); player.current = null; host.replaceChildren(); onPlaybackChange?.(false); };
   }, [source, single, onTrack, onPlaybackChange, locale, t]);
 
   return (
     <div className="radio-player">
-      <div ref={container} className="radio-embed"/>
+      <div className="radio-stage">
+        <div ref={container} className="radio-embed"/>
+        {upcoming && <div className="up-next" role="status">
+          <strong>{t('Prossima traccia', 'Up next')}</strong>
+          <span>{upcoming}</span>
+        </div>}
+      </div>
       <div className="radio-toolbar">
         <div className="radio-controls">
           <button className="mobile-action" type="button" disabled={!ready || single} onClick={() => player.current?.previousVideo()}><MobileAction icon="previous">{t("Precedente", "Previous")}</MobileAction></button>

@@ -1,6 +1,7 @@
 export type YTPlayer = {
   destroy(): void;
   getVideoData?(): {title?: string};
+  getDuration(): number;
   getCurrentTime(): number;
   seekTo(seconds: number, allowSeekAhead: boolean): void;
   pauseVideo(): void;
