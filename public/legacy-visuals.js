@@ -1969,6 +1969,11 @@ var cheetah = function (c, w, h, r, t, b, m, a, seconds, still, music) {
     var pulse = min(1, .6 * b + .7 * kick);
     var unit = height / 540;
     c.globalCompositeOperation = 'lighter';
+    var mist = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+    mist.addColorStop(0, 'rgba(255,255,255,1)');
+    mist.addColorStop(.38, 'rgba(255,255,255,.55)');
+    mist.addColorStop(.75, 'rgba(255,255,255,.09)');
+    mist.addColorStop(1, 'rgba(255,255,255,0)');
     c.fillStyle = '#fff';
     for (var i = 0; i < 200; i++) {
         var wake = i >= 144;
@@ -1984,16 +1989,30 @@ var cheetah = function (c, w, h, r, t, b, m, a, seconds, still, music) {
         var py = .173 + .013 * cos(seed) - (.055 + .135 * lift) * (2 * age - age * age)
             + .012 * age * sin(seed * 2 + age * 9);
         var fade = min(1, age * 9) * (1 - age * age);
+        if (i % 7 === 0) {
+            var spread = height * (.038 + .074 * age + .017 * grain);
+            c.save();
+            c.translate(px * width, py * height);
+            c.rotate(-.11 + .24 * sin(seed + age * 3));
+            c.scale(spread * (wake ? 1.32 : 1.75), spread * (.43 + .44 * age));
+            c.globalAlpha = fade * (1 - .65 * age) * (.13 + .06 * pulse) * (wake ? .74 : 1);
+            c.fillStyle = mist;
+            c.fillRect(-1, -1, 2, 2);
+            c.restore();
+        }
         c.globalAlpha = fade * (.22 + .39 * grain + .13 * pulse) * (wake ? .78 : 1);
         pearl(c, px * width, py * height, max(.55, unit * (.52 + .92 * grain * grain)));
     }
     c.globalAlpha = 1;
     c.globalCompositeOperation = 'multiply';
-    var tint = c.createLinearGradient(x, -height * .16, -x, height * .16);
-    var hue = 173 + seconds * 12 + t * 5 + 12 * m;
+    var travel = 18 * seconds + 30 * sin(.2 * seconds) + 8 * sin(.5 * seconds);
+    var offset = (travel % 360) / 360;
+    var hue = 173 + 30 * sin(.13 * seconds + .65 * sin(.19 * seconds));
+    var start = x - offset * width, top = -height * (.16 + .32 * offset);
+    var tint = c.createLinearGradient(start, top, start + 2 * width, top + .64 * height);
     var light = min(72, 52 + 14 * pulse + 4 * a);
-    for (var i = 0; i < 7; i++)
-        tint.addColorStop(i / 6, ink((hue + i * 360 / 7) % 360, light));
+    for (var i = 0; i <= 14; i++)
+        tint.addColorStop(i / 14, ink((hue + (i % 7) * 360 / 7) % 360, light));
     c.fillStyle = tint;
     c.fillRect(-w / 2, y, w, height);
     c.restore();

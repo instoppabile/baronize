@@ -139,15 +139,30 @@ function createVisual(){
     ctx.strokeStyle=ink(h);ctx.lineWidth=width+6;ctx.globalAlpha=alpha*.13;ctx.stroke();
     ctx.lineWidth=width;ctx.globalAlpha=alpha;ctx.stroke();
   }
-  function spiral(){
-    for(var j=0;j<5;j++){
-      ctx.beginPath();
-      for(var n=0;n<=90;n++){
-        var r=6+n*n*.057,a=j*tau/5+n*.12-t*1.35+.24*sin(t*2+n*.09);
-        ctx.lineTo(r*cos(a),r*sin(a));
-      }
-      neon(188+colorTime*12+j*23,3+level(j/5)*4,.9);
+  var cheetahVideo=null;
+  function cheetah(){
+    ctx.fillStyle='#000';
+    ctx.fillRect(0,0,W,H);
+    if(!cheetahVideo){
+      var video=cheetahVideo=document.createElement('video');
+      video.muted=true;
+      video.loop=true;
+      video.setAttribute('playsinline','');
+      function broken(){if(cheetahVideo===video)fail();}
+      video.onerror=broken;
+      video.src='/cheetah.mp4';
+      var play=video.play();
+      if(play&&play.catch)play.catch(broken);
     }
+    var clip=cheetahVideo;
+    if(clip.readyState<2||!clip.videoWidth||!clip.videoHeight)return;
+    var scale=Math.min(W/clip.videoWidth,H/clip.videoHeight);
+    var w=clip.videoWidth*scale,h=clip.videoHeight*scale;
+    ctx.drawImage(clip,(W-w)/2,(H-h)/2,w,h);
+    ctx.globalCompositeOperation='multiply';
+    ctx.fillStyle='hsl('+((173+colorTime*16)%360)+',96%,60%)';
+    ctx.fillRect(0,0,W,H);
+    ctx.globalCompositeOperation='source-over';
   }
   function silk(){
     for(var j=0;j<12;j++){
@@ -204,17 +219,18 @@ function createVisual(){
       ctx.closePath();neon(265+j*25+colorTime*10,3,.9);
     }
   }
-  var accents=[spiral,silk,halo,outrun,orrery,cathedral];
+  var accents=[silk,halo,outrun,orrery,cathedral];
   function draw(dt){
     var pulse=null;
     try{pulse=sample();}catch(ignore){rhythm=null;}
     // Keep hue changes smooth through beat accents and ambient speed ramps.
     colorTime+=dt;
+    if(mode===4)return cheetah();
     motion+=((paused ? .18 : 1)-motion)*(1-Math.exp(-dt*5));
     if(pulse)dt*=pulse.running ? .65+1.6*Math.exp(-6*((pulse.beat%1+1)%1)):1;
     // Time Traveler already ramps its own speed. Preserve the two meters.
     if(mode===2||mode>=4){
-      var amount=(mode===2||mode===4) ? .42 : (mode===8||mode===9) ? .32 : .18;
+      var amount=(mode===2) ? .42 : (mode===8||mode===9) ? .32 : .18;
       dt*=1+amount*sin(colorTime*.38+sin(colorTime*.19));
     }
     t+=dt*motion;ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
@@ -222,16 +238,24 @@ function createVisual(){
     else{
       ctx.save();ctx.translate(384,216);
       if(mode!==7){ctx.fillStyle=glow;ctx.fillRect(-95,-95,190,190);}
-      accents[mode-4]();
+      accents[mode-5]();
       ctx.restore();
     }
   }
   var engine=null, shared=null, names=[], loading=false, failed=false;
-  var simple=['EQ','Spectral','Warp','Time Traveler','Spiral','Silk','Halo','Outrun','Orrery','Cathedral'], generation=0, monitor=0;
+  var simple=['EQ','Spectral','Warp','Time Traveler','Cheetah','Silk','Halo','Outrun','Orrery','Cathedral'], generation=0, monitor=0;
   var profile=/Tizen[ /][1-4](?:[.; )]|$)/i.test((window.navigator||{}).userAgent||'')?'limited':'full';
   var blocked={}, misses=0, direction=1;
   function stop(){
     generation++;
+    if(cheetahVideo){
+      var clip=cheetahVideo;
+      cheetahVideo=null;
+      clip.onerror=null;
+      clip.pause();
+      clip.removeAttribute('src');
+      clip.load();
+    }
     if(monitor){clearTimeout(monitor);monitor=0;}
     var old=engine;engine=null;
     if(old)try{old.destroy();}catch(ignore){}

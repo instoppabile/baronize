@@ -63,12 +63,15 @@ for(const scenario of ['missing','throw','callback','stalled','black','healthy',
       art:canvas,stage:{hidden:true,contains:()=>false},visual:{scrollIntoView(){}},
       visualToggle:{setAttribute(){}},scenePicker:{focus(){},appendChild(){}}
     };
+    let playing=false;
+    const video={readyState:2,videoWidth:1280,videoHeight:720,src:'',muted:false,loop:false,
+      play(){playing=true},pause(){playing=false},setAttribute(){},removeAttribute(){},load(){}};
     const profiles:boolean[]=[];
     const viz=runInNewContext(visualScript+';createVisual()',{
       el:(id:string)=>nodes[id]??={},
       setTimeout(fn:()=>void,delay:number){tasks.set(++serial,{fn,delay});return serial;},
       clearTimeout(id:number){tasks.delete(id)},
-      document:{addEventListener(){},createElement:()=>({...canvas}),
+      document:{addEventListener(){},createElement:(tag:string)=>tag==='video'?video:{...canvas},
         head:{appendChild(script:{onload():void}){script.onload()}}},
       window:{navigator:{userAgent:scenario==='tizen'?'SMART-TV Tizen 4.0':''},BaronVisuals:scenario==='missing'?null:{
         scenes:scenario==='skip'?['Broken','Modern','Other']:['Modern'],animate(...args:any[]){
@@ -102,7 +105,12 @@ for(const scenario of ['missing','throw','callback','stalled','black','healthy',
       return;
     }
     assert.ok(painted>0);
-    for(const name of ['EQ','Spectral','Warp','Time Traveler','Spiral','Silk','Halo','Outrun','Orrery','Cathedral']){
+    for(const name of ['EQ','Spectral','Warp','Time Traveler','Cheetah','Silk','Halo','Outrun','Orrery','Cathedral']){
+      assert.equal(playing,name==='Cheetah');
+      if(playing){
+        assert.equal(video.src,'/cheetah.mp4');
+        assert.ok(video.loop&&video.muted);
+      }
       assert.equal(label,name+' - Ambient');
       assert.equal(nodes.visualFailure.hidden,true);
       nodes.sceneNext.onclick();
