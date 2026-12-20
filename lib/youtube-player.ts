@@ -1,6 +1,9 @@
+import { radioFallback } from './youtube.ts';
+
 export type YTPlayer = {
   destroy(): void;
-  getVideoData?(): {title?: string};
+  getVideoData?(): {title?: string; video_id?: string};
+  loadPlaylist(ids: string[], index: number, startSeconds?: number): void;
   getDuration(): number;
   getCurrentTime(): number;
   seekTo(seconds: number, allowSeekAhead: boolean): void;
@@ -15,6 +18,135 @@ export type YTPlayer = {
   previousVideo(): void;
 };
 export type YTEvent = { target: YTPlayer; data: number };
+
+// loadPlaylist would interrupt a playing (or paused) original. Expose the queue
+// to both sets of controls now, then hand it to YouTube on the first advance.
+function queuedPlayer(target: YTPlayer, ids: string[], start: (index: number) => void): YTPlayer {
+  return new Proxy(target, {
+    get(player, key) {
+      if (key === 'getPlaylist') return () => ids;
+      if (key === 'getPlaylistIndex') return () => 0;
+      if (key === 'nextVideo') return () => start(1);
+      if (key === 'previousVideo') return () => player.seekTo(0, true);
+      const value = Reflect.get(player, key);
+      return typeof value === 'function' ? value.bind(player) : value;
+    },
+  });
+}
+
+async function lookupRelated(videoId: string, signal: AbortSignal): Promise<string[]> {
+  const response = await fetch('/api/youtube/related', {
+    method: 'POST', credentials: 'omit', signal,
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ videoId }),
+  });
+  if (!response.ok) return [];
+  const data = await response.json();
+  return Array.isArray(data?.ids) ? data.ids : [];
+}
+
+export function radioQueue(target: YTPlayer, videoId: string, update: (player: YTPlayer) => void,
+  single: () => void, lookup = lookupRelated) {
+  let phase: 'initial' | 'pending' | 'queued' | 'loading' | 'done' = 'initial';
+  let probe: ReturnType<typeof setTimeout> | undefined;
+  let failed = false, started = false;
+  let request: AbortController | undefined;
+  const hasMix = () => (target.getPlaylist?.() || []).length > 1;
+  function finish() {
+    clearTimeout(probe);
+    request?.abort();
+    phase = 'done';
+  }
+  function fallback() {
+    finish();
+    single();
+  }
+  function start(ids: string[], index: number) {
+    if (phase !== 'queued' && phase !== 'pending') return;
+    phase = 'loading';
+    update(target);
+    probe = setTimeout(() => {
+      const state = target.getPlayerState();
+      if (state === -1 || state === 3) fallback();
+    }, radioFallback.startMs);
+    try { target.loadPlaylist(ids, index); } catch { fallback(); }
+  }
+  async function resolve() {
+    if (phase !== 'initial') return;
+    clearTimeout(probe);
+    if (hasMix()) { finish(); update(target); return; }
+    phase = 'pending';
+    const controller = new AbortController();
+    request = controller;
+    const timeout = setTimeout(() => controller.abort(), radioFallback.requestMs);
+    const suggestions = await lookup(videoId, controller.signal).catch(() => []);
+    clearTimeout(timeout);
+    if (phase !== 'pending' || request !== controller) return;
+    const state = failed ? -1 : target.getPlayerState();
+    const current = target.getVideoData?.()?.video_id;
+    if (hasMix() || (current && current !== videoId)) {
+      finish();
+      update(target);
+      return;
+    }
+    // A failed embed can also report ENDED without playing a single frame.
+    const ended = state === 0 && started;
+    const active = state === 1 || state === 2 || (state === 3 && started);
+    if (!suggestions.length) {
+      if (active || ended) { finish(); update(target); }
+      else fallback();
+      return;
+    }
+    const ids = [videoId, ...suggestions];
+    if (active) {
+      phase = 'queued';
+      update(queuedPlayer(target, ids, index => start(ids, index)));
+    } else start(ids, ended ? 1 : 0);
+  }
+  function stateChanged(state: number) {
+    if (state === 1) { failed = false; started = true; }
+    if (phase === 'loading' && (state === 1 || state === 2)) { finish(); return; }
+    if (phase === 'done' || phase === 'loading') return;
+    if (hasMix()) {
+      if (phase === 'initial' && (state === -1 || state === 3)) return;
+      finish();
+      update(target);
+      return;
+    }
+    if (phase !== 'initial') return;
+    if (state === 1 || state === 0) {
+      clearTimeout(probe);
+      probe = setTimeout(resolve, state === 0 ? 0 : radioFallback.settleMs);
+    }
+  }
+  function ready() {
+    if (phase !== 'initial') return;
+    clearTimeout(probe);
+    probe = setTimeout(() => {
+      const state = target.getPlayerState();
+      if (state === -1 || state === 3) {
+        if (hasMix()) fallback();
+        else void resolve();
+      }
+    }, radioFallback.startMs);
+    stateChanged(target.getPlayerState());
+  }
+  function error() {
+    failed = true;
+    if (phase === 'pending') return;
+    if (phase === 'initial' && !hasMix()) void resolve();
+    else fallback();
+  }
+  function blocked() {
+    clearTimeout(probe);
+    if (phase === 'pending') {
+      request?.abort();
+      phase = 'initial';
+    }
+  }
+  const waiting = () => phase === 'initial' || phase === 'pending' || phase === 'loading';
+  return { ready, stateChanged, error, finish, blocked, waiting };
+}
+
 type YouTubeAPI = { Player: new (frame: HTMLIFrameElement, options: { events: { onReady(event: YTEvent): void; onStateChange(event: YTEvent): void; onError(event: YTEvent): void; onAutoplayBlocked(): void } }) => YTPlayer };
 declare global { interface Window { YT?: YouTubeAPI; onYouTubeIframeAPIReady?: () => void } }
 let loading: Promise<YouTubeAPI> | null = null;

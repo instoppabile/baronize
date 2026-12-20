@@ -58,7 +58,7 @@ function startPlayer(html: string, parent: object, visible: () => boolean, XMLHt
 
   const body = { id: 'body', className: '' };
   const videoSrc = html.match(/<iframe id="video"[^>]* src="([^"]+)"/)?.[1];
-  const video = videoSrc ? { src: videoSrc } : null;
+  const video = videoSrc ? { src: videoSrc.replaceAll('&amp;', '&') } : null;
   const nodes: Record<string, ReturnType<typeof element>> = {};
   function element(id: string) {
     return {
@@ -71,6 +71,7 @@ function startPlayer(html: string, parent: object, visible: () => boolean, XMLHt
         this.children.push(child);
       },
       style: {}, setAttribute() {}, addEventListener() {}, insertBefore() {},
+      querySelector(selector: string) { return selector === '.card' ? this.firstChild : null; },
       querySelectorAll() { return this.children; },
       focus() { if (visible()) document.activeElement = this; }
     };
@@ -95,6 +96,26 @@ function startPlayer(html: string, parent: object, visible: () => boolean, XMLHt
   nodes.search.children = [nodes.q, nodes.find ??= element('find')];
   return { player, document, nodes, element, clock, sandbox, get locks() { return locks; } };
 }
+
+test('only the widget announces readiness, even when the initial history request fails', async () => {
+  for (const path of ['/tizen-player', '/legacy']) {
+    const calls: string[] = [];
+    const parent = { postMessage(message: string) { calls.push(message); } };
+    const html = await render(origin + path + '?remote=tizen&lang=it');
+    const { nodes, player } = startPlayer(html, parent, () => true, class {
+      open() { calls.push('history'); throw Error('offline'); }
+    });
+    assert.equal(nodes.homeCommunity.textContent, 'Connessione non disponibile. Riprova.');
+    if (path === '/legacy') {
+      assert.deepEqual(calls, ['history']);
+      assert.equal(player.message, undefined);
+    } else {
+      assert.deepEqual(calls, ['baronize:ready', 'history']);
+      player.message({ source: parent, origin: 'file://', data: { type: 'keydown', code: 39 } });
+      assert.equal(nodes.overlay.hidden, false);
+    }
+  }
+});
 
 test('Without results, Right returns to the video from Tizen search unless the keyboard is open', async () => {
   const html = await render(origin + '/tizen-player?lang=it&v=abc12345678');

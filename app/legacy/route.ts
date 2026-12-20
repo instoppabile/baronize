@@ -4,6 +4,7 @@ import { legacyMarkup, legacyScript } from './locale.ts';
 import { analyticsId, analyticsMarkup } from '../../lib/analytics.ts';
 import { tvStyle, remote } from './tv.ts';
 import { visualScript } from './visual.ts';
+import { radioFallback } from '../../lib/youtube.ts';
 import { copyIconPath, escapeAttribute, siteDescription, siteTitle, siteUrl, socialImageAlt, socialImagePath } from '../../lib/site.ts';
 
 const copyIcon = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${copyIconPath}"/></svg>`;
@@ -31,7 +32,8 @@ function videoId(value: string) {
 
 // Static curves keep the TV idle while the player is paused.
 export function GET(request: Request) {
-  const params = new URL(request.url).searchParams;
+  const { pathname, searchParams: params } = new URL(request.url);
+  const tizen = pathname === '/tizen-player';
   const requested = params.get('lang');
   const locale = isLocale(requested) ? requested : browserLocale(request.headers.get('accept-language'));
   const t = (it: string, en: string) => locale === 'it' ? it : en;
@@ -43,7 +45,7 @@ export function GET(request: Request) {
   function languageHref(language: Locale) {
     const query = new URLSearchParams(params);
     query.set('lang', language);
-    return '/legacy?' + escapeAttribute(query.toString());
+    return (tizen ? '/tizen-player?' : '/legacy?') + escapeAttribute(query.toString());
   }
   const id = params.has('v') ? videoId((params.get('v') || '').trim()) : null;
   const value = (params.get('v') || '').trim();
@@ -168,15 +170,16 @@ export function GET(request: Request) {
       <p>Effetti ambientali simulati · Frecce per cambiare scena · OK per uscire da schermo intero</p>
     </div>
   </section>
-  ${scripted ? `<script nonce="${nonce}">${legacyScript(locale, client)}</script>` : ''}
+  ${scripted ? `<script nonce="${nonce}">${legacyScript(locale, client(tizen))}</script>` : ''}
   ${analyticsMarkup(analyticsId(), nonce, locale, '/legacy')}
   </body></html>`, {headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store',
     'Referrer-Policy':'strict-origin-when-cross-origin','X-Content-Type-Options':'nosniff','Content-Language':locale,'Vary':'Accept-Language'}});
 }
 
 // ES5 for the TV browser. The form above also works without client-side JS.
-const client = String.raw`
+const client = (tizen: boolean) => String.raw`
 (function(){
+  var tizenHost=${tizen ? 'window.parent!==window&&window.parent' : 'null'};
   function el(id){return document.getElementById(id);}
   function copyLink(value,button){
     if(!value)return;
@@ -217,17 +220,20 @@ const client = String.raw`
     return /^[\w-]{11}$/.test(id)?id:'';
   }
   function request(path,data,done){
-    var x=new XMLHttpRequest();
-    x.open(data?'POST':'GET','/api/youtube/'+path,true);
-    x.timeout=20000;
+    var x=createRequest();
     x.onerror=x.ontimeout=function(){done('Connessione non disponibile. Riprova.');};
     x.onload=function(){
       var body;
       try{body=JSON.parse(x.responseText);}catch(e){done('Risposta non valida. Riprova.');return;}
       done(x.status>=200&&x.status<300?null:(document.documentElement.lang==='it' && body.error)||'Servizio non disponibile.',body);
     };
-    if(data)x.setRequestHeader('Content-Type','application/json');
-    x.send(data?JSON.stringify(data):null);
+    try{
+      x.open(data?'POST':'GET','/api/youtube/'+path,true);
+      x.timeout=path==='related'?${radioFallback.requestMs}:20000;
+      if(data)x.setRequestHeader('Content-Type','application/json');
+      x.send(data?JSON.stringify(data):null);
+    }catch(error){x.onerror();}
+    return x;
   }
   var frame=el('video'), player, ready=false, pendingPlay=false, loading=false, current=1, serial=0;
   var myKey='baronize:my-videos', myItems=[], myPage=1, pageSize=20;
@@ -243,10 +249,69 @@ const client = String.raw`
   function queueState(){
     var items=[],i=-1;
     try{items=player.getPlaylist()||[];i=player.getPlaylistIndex();}catch(e){}
+    if(mix&&items.length>1)cancelMix();
+    if(mix&&mix.ids){items=mix.ids;i=0;}
     var usable=!!list&&items.length>1&&i>=0&&i<items.length;
     trackIndex=usable?i:-1;
-
     songs=usable?items:[];
+  }
+  function cancelMix(){
+    clearTimeout(probe);
+    var pending=mix&&mix.request;
+    mix=null;
+    if(pending)pending.abort();
+  }
+  // Keep the original iframe playing until the first skip or track selection.
+  function loadSuggestions(index){
+    if(!mix||!mix.ids||!mix.ids[index])return;
+    var ids=mix.ids,target=frame;
+    cancelMix();
+    clearTimeout(advance);
+    songs=[];trackIndex=-1;
+    probe=setTimeout(function(){
+      if(frame!==target)return;
+      var state=player.getPlayerState();
+      if(state===-1||state===3)watch(selected,'',true);
+    },${radioFallback.startMs});
+    try{player.loadPlaylist(ids,index);}catch(e){watch(selected,'',true);}
+  }
+  function findSuggestions(){
+    clearTimeout(probe);
+    queueState();
+    if(!mix||mix.pending||mix.ids||mix.blocked)return;
+    var lookup=mix;
+    lookup.pending=true;
+    lookup.request=request('related',{videoId:selected},function(error,data){
+      if(mix!==lookup)return;
+      lookup.request=null;
+      queueState();
+      if(!mix)return;
+      var info=player.getVideoData&&player.getVideoData();
+      if(info&&info.video_id&&info.video_id!==selected){cancelMix();return;}
+      var state=mix.failed?-1:player.getPlayerState();
+      var active=state===1||state===2||(state===3&&mix.started);
+      var ended=state===0&&mix.started;
+      if(error||!data||!Array.isArray(data.ids)||!data.ids.length){
+        cancelMix();
+        if(!active&&!ended)watch(selected,'',true);
+        return;
+      }
+      mix.pending=false;
+      mix.ids=[selected].concat(data.ids);
+      if(active)queueState();
+      else loadSuggestions(ended?1:0);
+    });
+  }
+  function mixState(state){
+    if(state===1||(!mix&&state===2))clearTimeout(probe);
+    queueState();
+    if(!mix)return;
+    if(state===1){mix.started=true;mix.failed=mix.blocked=false;}
+    if(mix.blocked||mix.pending||mix.ids)return;
+    if(state===1||state===0){
+      clearTimeout(probe);
+      probe=setTimeout(findSuggestions,state===0?0:${radioFallback.settleMs});
+    }
   }
   var waitTimer;
   function waiting(active){
@@ -268,25 +333,37 @@ const client = String.raw`
           ready=true;
           if(player&&player.getPlayerState&&player.getPlayerState()===1){viz.state(1);waiting(false);transport(true);}
           if(pendingPlay){pendingPlay=false;togglePlayback();}
-          clearTimeout(probe);probe=setTimeout(queueState,2500);
+          clearTimeout(probe);
+          if(mix){
+            probe=setTimeout(findSuggestions,${radioFallback.startMs});
+            mixState(player.getPlayerState());
+          }else probe=setTimeout(queueState,${radioFallback.settleMs});
         },
-        onAutoplayBlocked:function(){if(frame===target){waiting(false);transport(false);el('status').textContent=english?'Press OK to play':'Premi OK per avviare';}},
+        onAutoplayBlocked:function(){
+          if(frame!==target)return;
+          clearTimeout(probe);clearTimeout(advance);
+          if(mix&&!mix.ids){cancelMix();mix={blocked:true};}
+          waiting(false);transport(false);el('status').textContent=english?'Press OK to play':'Premi OK per avviare';
+        },
         onStateChange:function(e){
           if(frame!==target)return;
+          var ended=trackIndex;
           waiting(e.data===3||e.data===-1);
           viz.state(e.data);clearTimeout(advance);
           if(e.data!==3)transport(e.data===1);
+          mixState(e.data);
           if(e.data===1){
-            queueState();
             el('status').textContent='';
           }else if(e.data===0){
-            var ended=trackIndex;
             advance=setTimeout(function(){
               if(frame!==target)return;
               try{
                 if(player.getPlayerState()!==0)return;
                 queueState();
-                if(ended>=0&&ended===trackIndex&&trackIndex+1<songs.length)player.nextVideo();
+                if(ended>=0&&ended===trackIndex&&trackIndex+1<songs.length){
+                  if(mix&&mix.ids)loadSuggestions(trackIndex+1);
+                  else player.nextVideo();
+                }
               }catch(err){}
             },1600);
           }
@@ -294,6 +371,13 @@ const client = String.raw`
         onError:function(e){
           if(frame!==target)return;
           waiting(false);transport(false);
+          clearTimeout(advance);clearTimeout(probe);
+          if(mix&&e.data!==153&&!mix.ids&&!mix.blocked){
+            mix.failed=true;
+            queueState();
+            if(mix){if(!mix.pending)findSuggestions();return;}
+          }
+          cancelMix();
           if(list&&e.data!==153){watch(selected,'',true);return;}
           el('status').textContent='Errore YouTube '+e.data+' · Prova un altro video.';
         }
@@ -307,7 +391,7 @@ const client = String.raw`
     selected=frame.src.split('/embed/')[1].split('?')[0];
     list=(frame.src.match(/[?&]list=([\w-]+)/)||[])[1]||'';
     trackIndex=-1;
-
+    mix=list.indexOf('${radioFallback.prefix}')===0&&/[?&]start_radio=1(?:&|$)/.test(frame.src)?{}:null;
     frame.tabIndex=-1;
     songs=[];
     probe=setTimeout(queueState,7000);
@@ -507,12 +591,31 @@ const client = String.raw`
   }catch(e){}
 
   renderHomeMine();
+  show(el('invalid').hidden?0:1);
+  if(frame)cinema();
+  ${tizen ? tizenBridge : ''}
   request('recent?page=1',null,function(error,data){
     var box=el('homeCommunity');
     if(error){box.textContent=error;return;}
     renderHomeHistory(box,data.items,data.pages>1,3,english?'No community videos yet.':'Nessun video della community.');
   });
-  show(el('invalid').hidden?0:1);
-  if(frame)cinema();
 })();
+`;
+
+const tizenBridge = String.raw`
+  if(tizenHost){
+    window.addEventListener('message',function(event){
+      if(event.source!==tizenHost||!/^(null|file:\/\/|chrome-extension:\/\/[a-z0-9_-]+)$/.test(event.origin))return;
+      var data=event.data;
+      if(!data||(data.type!=='keydown'&&data.type!=='keyup'))return;
+      if([13,37,38,39,40,10009,415,19,10252,10232,10233].indexOf(data.code)<0)return;
+      var key={keyCode:data.code,repeat:!!data.repeat,preventDefault:function(){},stopImmediatePropagation:function(){}};
+      if(data.type==='keydown')keyDown(key);else keyUp(key);
+    },false);
+    // The local file has an opaque origin. Only send lifecycle notifications.
+    tizenHost.postMessage('baronize:ready','*');
+    window.requestAnimationFrame(function(){
+      if(document.activeElement===document.body)focus(frame?toggle:q);
+    });
+  }
 `;

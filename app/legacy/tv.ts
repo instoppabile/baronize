@@ -128,9 +128,10 @@ export const tvInput = String.raw`
     ArrowDown:40,Down:40,Enter:13,Select:13,Back:10009,Escape:27,BrowserBack:10009};
   var held={};
   function remoteCode(e){return codes[e.key]||codes[e.code]||e.keyCode||e.which;}
-  window.addEventListener('keydown',function(e){
+  function keyDown(e){
     var k=remoteCode(e);
     if(!k||e.isComposing)return;
+    if(widget&&k===10182)k=10009;
     if(k>=37&&k<=40){
       var now=Date.now();
       var repeating=held[k]&&e.repeat!==false;
@@ -140,13 +141,15 @@ export const tvInput = String.raw`
       held[k]=now+(repeating?120:240);
     }
     command(k,e);
-  },true);
-  window.addEventListener('keyup',function(e){
+  }
+  function keyUp(e){
     var k=remoteCode(e);
     if(!k||k<37||k>40)return;
     if(!held[k]&&!e.isComposing&&!e.defaultPrevented)command(k,e);
     delete held[k];
-  },true);
+  }
+  window.addEventListener('keydown',keyDown,true);
+  window.addEventListener('keyup',keyUp,true);
   var px,py,dx=0,dy=0,nextStep=0,lastMove=0,lastDirection=0,pressTime=0;
   function resetMotion(){
     px=py=undefined;
@@ -168,7 +171,7 @@ export const tvInput = String.raw`
     document.addEventListener('webkitpointerlockchange',resetMotion,false);
   }
   window.addEventListener('mousemove',function(e){
-    if(pressTime)return;
+    if(widget||pressTime)return;
     if(!controls.hidden&&!locked()&&e.target===seek&&document.activeElement===seek&&Math.abs(e.movementX)>Math.abs(e.movementY)){
       resetMotion();keepControls();return;
     }
@@ -206,6 +209,7 @@ export const tvInput = String.raw`
   window.addEventListener('click',function(e){
     if(e.isTrusted===false||e.button!==0)return;
     e.preventDefault();e.stopImmediatePropagation();
+    if(widget){command(13,e);return;}
     if(!longPress&&!locked()&&!controls.hidden&&e.target===seek){
       var rect=seek.getBoundingClientRect();
       reveal(seek);moveTime(0,(e.clientX-rect.left)/rect.width);resetMotion();return;
@@ -217,10 +221,14 @@ export const tvInput = String.raw`
   window.addEventListener('blur',function(){held={};pressTime=0;resetMotion();},false);
 `;
 export const remote = String.raw`
+  var widget=typeof tizenHost!=='undefined'&&tizenHost;
+  // The simulator can replace XMLHttpRequest after attaching to the iframe.
+  var webRequest=widget&&window.XMLHttpRequest;
+  function createRequest(){return webRequest?new webRequest():new XMLHttpRequest();}
   var english=document.documentElement.lang==='en', q=el('q'), keys=el('keys'), menu=el('menu');
   var screens=['lookup','links','mine','users','info','coffee'], section=0, previous, panelOpen=false;
   function inVideo(){return !!frame&&!panelOpen;}
-  var tracks=el('tracks'), songs=[], field, queries=[], uppercase=false;
+  var tracks=el('tracks'), songs=[], mix, field, queries=[], uppercase=false;
   var controls=el('controls'),toggle=el('pausePlay'),seek=el('seek'),prevTrack=el('skipBack'),nextTrack=el('skipForward');
   var idleTimer,tickTimer,firstPlay=false,preview=null,commitTimer;
   function clockLabel(time){
@@ -282,7 +290,8 @@ export const remote = String.raw`
     queueState();
     if(trackIndex>=0&&songs[trackIndex+direction]){
       preview=null;clearTimeout(commitTimer);
-      if(direction<0)player.previousVideo();else player.nextVideo();
+      if(mix&&mix.ids)loadSuggestions(trackIndex+direction);
+      else if(direction<0)player.previousVideo();else player.nextVideo();
     }else moveTime(direction*10);
   }
   toggle.onclick=togglePlayback;
@@ -310,7 +319,7 @@ export const remote = String.raw`
   function loadTips(method){
     var token=++tipRequest,box=el('code'),options=el('methods');
     box.textContent=english?'Loading...':'Caricamento...';
-    var xhr=new XMLHttpRequest();
+    var xhr=createRequest();
     xhr.open('GET','/tips?tv=1&panel=1&lang='+(english?'en':'it')+'&method='+encodeURIComponent(method||''),true);
     xhr.timeout=12000;
     xhr.onerror=xhr.ontimeout=function(){
@@ -399,7 +408,11 @@ export const remote = String.raw`
       b.appendChild(img);b.appendChild(label);box.appendChild(b);
       b.onclick=function(){
         if(box.id==='songs'){
-          try{waiting(true);player.playVideoAt(offset+index);}catch(e){waiting(false);}
+          try{
+            waiting(true);
+            if(mix&&mix.ids)loadSuggestions(offset+index);
+            else player.playVideoAt(offset+index);
+          }catch(e){waiting(false);}
           hideTracks();
         }else watch(id,item.link,false,true);
       };
@@ -417,6 +430,7 @@ export const remote = String.raw`
   }
   function resetPlayer(keepVisuals){
     preview=null;conceal();waiting(false);transport(false);
+    if(mix)cancelMix();
     visualsOn=!!keepVisuals;clearTimeout(advance);clearTimeout(probe);
     frame=null;ready=pendingPlay=false;viz.state(keepVisuals?3:1);
     try{if(player&&player.destroy)player.destroy();}catch(e){}
@@ -563,6 +577,10 @@ export const remote = String.raw`
   ${tvInput}
   function command(k,e){
     var b=document.activeElement,back=k===27||k===10009||k===461||k===8||k===4;
+    if(widget&&b===document.body&&!frame&&!panelOpen&&!menuOpen()){focus(q);b=q;}
+    if(widget&&frame&&(k===10232||k===10233)){
+      e.preventDefault();if(!e.repeat)skip(k===10232?-1:1);return;
+    }
     if(k===8&&b.tagName==='INPUT'&&!b.readOnly&&b.value)return;
     if(frame&&(k===10252||k===415||k===19||k===179)){
       e.preventDefault();
@@ -625,6 +643,7 @@ export const remote = String.raw`
       else if(panelOpen)dismissPanel();
       else if(section!==0)show(0);
       else if(section===0&&b!==q)q.focus();
+      else if(widget)widget.postMessage('baronize:exit','*');
       else openMenu();
       return;
     }
@@ -637,6 +656,14 @@ export const remote = String.raw`
     }
 
     if(!keys.hidden){navigate(Array.prototype.map.call(keys.children,buttons),b,k);return;}
+    if(widget&&frame&&panelOpen&&section===0){
+      var results=el('results'),first=results.firstElementChild;
+      if(k===39&&(!first||b===first)){
+        if(!e.repeat)dismissPanel();
+        return;
+      }
+      if(k===37&&b===first){focus(results.lastElementChild);return;}
+    }
     if(b===el('myVideos')){show(0);return;}
     if(!panelOpen&&b===q){
       if(k===38){setVisuals(true);return;}

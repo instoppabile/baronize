@@ -58,6 +58,7 @@ function fixture(state: number, lookup = async (): Promise<string[]> => [next, o
     getPlayerState: () => data.state, getVideoData: () => ({ video_id: original }),
     loadPlaylist(ids, index) { data.loaded.push({ ids, index }); },
     getCurrentTime: () => 42, getDuration: () => 100,
+    getVolume: () => 65, isMuted: () => false,
     playVideo() {}, pauseVideo() {}, nextVideo() {}, previousVideo() {}, destroy() {}, seekTo() {},
   };
   let current = target;
@@ -91,6 +92,8 @@ test('a playing original is not interrupted and the first advance starts at the 
   await setImmediate();
   assert.equal(f.data.loaded.length, 0);
   assert.deepEqual(f.player.getPlaylist(), [original, next, other]);
+  assert.equal(f.player.getVolume?.(), 65);
+  assert.equal(f.player.isMuted?.(), false);
   assert.equal(continuePlaylist(f.player), true);
   assert.deepEqual(f.data.loaded, [{ ids: [original, next, other], index: 1 }]);
   f.queue.stateChanged(1);
@@ -145,46 +148,74 @@ test('autoplay blocking and a change of video cancel automatic actions', async t
   assert.equal(replaced.data.singles, 0);
 });
 
+// Exercise the emitted ES5 player with fake iframe events, without loading the visualizer.
+async function tvFixture(path: string, suffix = '') {
+  const url = 'https://example.org/' + path + '?lang=it&v=' + original + suffix;
+  const html = await GET(new Request(url, { headers: { 'x-nonce': 'A'.repeat(22) + '==' } })).text();
+  const src = html.match(/<iframe id="video"[^>]* src="([^"]+)"/)?.[1];
+  assert.ok(src);
+  const script = html.slice(html.indexOf("var frame=el('video')"), html.indexOf('var playing=false, visualsOn=false'));
+  const data = { state: 1, items: [original], loaded: [] as string[], calls: 0 };
+  let events!: { onReady(): void; onStateChange(e: { data: number }): void; onAutoplayBlocked(): void };
+  const YT = { Player: class {
+    constructor(_frame: unknown, options: { events: typeof events }) { events = options.events; }
+    getPlayerState() { return data.state; }
+    getPlaylist() { return data.items; }
+    getPlaylistIndex() { return 0; }
+    loadPlaylist(ids: string[], index: number) { data.loaded.push(ids[index]); }
+  } };
+  const sandbox = {
+    window: { YT }, YT, setTimeout, clearTimeout, songs: [] as string[],
+    el: () => ({ src: src.replaceAll('&amp;', '&') }), viz: { state() {} }, transport() {}, english: false,
+    request(path: string, body: { videoId: string }, done: (error: null, result: { ids: string[] }) => void) {
+      assert.equal(path, 'related');
+      assert.equal(body.videoId, original);
+      data.calls++;
+      const timer = setTimeout(() => done(null, { ids: [next, other] }), 1);
+      return { abort() { clearTimeout(timer); } };
+    },
+  };
+  runInNewContext(script + '\nstart();', sandbox);
+  events.onReady();
+  events.onStateChange({ data: data.state });
+  return { data, events, sandbox };
+}
+
 for (const path of ['legacy', 'tizen-player']) {
-  test(path + ' keeps the original playing and advances via the suggested queue', async t => {
-    const url = 'https://example.org/' + path + '?lang=it&v=' + original;
-    const html = await GET(new Request(url, { headers: { 'x-nonce': 'A'.repeat(22) + '==' } })).text();
-    const src = html.match(/<iframe id="video"[^>]* src="([^"]+)"/)?.[1];
-    assert.ok(src);
-    // Exercise the emitted ES5 player with fake iframe events, without loading the visualizer.
-    const script = html.slice(html.indexOf("var frame=el('video')"), html.indexOf('var playing=false, visualsOn=false'));
+  test(path + ' skips suggestions for a manual single, a playlist or a disabled radio', async t => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
-    let state = 1, calls = 0;
-    const loaded: string[] = [];
-    let events!: { onReady(): void; onStateChange(e: { data: number }): void };
-    const YT = { Player: class {
-      constructor(_frame: unknown, options: { events: typeof events }) { events = options.events; }
-      getPlayerState() { return state; }
-      getPlaylist() { return [original]; }
-      getPlaylistIndex() { return 0; }
-      loadPlaylist(ids: string[], index: number) { loaded.push(ids[index]); }
-    } };
-    const sandbox = {
-      window: { YT }, YT, setTimeout, clearTimeout, songs: [] as string[],
-      el: () => ({ src: src.replaceAll('&amp;', '&') }), viz: { state() {} }, transport() {},
-      request(path: string, data: { videoId: string }, done: (error: null, result: { ids: string[] }) => void) {
-        assert.equal(path, 'related');
-        assert.equal(data.videoId, original);
-        calls++;
-        setTimeout(() => done(null, { ids: [next, other] }), 1);
-      },
-    };
-    runInNewContext(script + '\nstart();', sandbox);
-    events.onReady();
-    events.onStateChange({ data: state });
+    for (const suffix of ['&single=1', '&list=PLabc', '&list=RDabc&start_radio=0']) {
+      const { data } = await tvFixture(path, suffix);
+      t.mock.timers.tick(radioFallback.startMs);
+      assert.equal(data.calls, 0, suffix);
+    }
+  });
+
+  test(path + ' prefers a late native Mix and respects autoplay blocking', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const native = await tvFixture(path);
+    const blocked = await tvFixture(path);
+    blocked.events.onAutoplayBlocked();
+    t.mock.timers.tick(radioFallback.settleMs);
+    assert.equal(native.data.calls, 1);
+    native.data.items.push(other);
+    t.mock.timers.tick(1);
+    assert.deepEqual(Array.from(native.sandbox.songs), [original, other]);
+    assert.deepEqual(native.data.loaded, []);
+    assert.equal(blocked.data.calls, 0);
+  });
+
+  test(path + ' keeps the original playing and advances via the suggested queue', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { data, events, sandbox } = await tvFixture(path);
     t.mock.timers.tick(radioFallback.settleMs);
     t.mock.timers.tick(1);
-    assert.equal(calls, 1);
+    assert.equal(data.calls, 1);
     assert.deepEqual(Array.from(sandbox.songs), [original, next, other]);
-    assert.equal(loaded.length, 0);
-    state = 0;
-    events.onStateChange({ data: state });
+    assert.equal(data.loaded.length, 0);
+    data.state = 0;
+    events.onStateChange({ data: data.state });
     t.mock.timers.tick(1600);
-    assert.deepEqual(loaded, [next]);
+    assert.deepEqual(data.loaded, [next]);
   });
 }
