@@ -85,7 +85,7 @@ function startPlayer(html: string, parent: object, visible: () => boolean, XMLHt
   };
   const player: Listeners = {};
   const sandbox = {
-    document, setTimeout() {}, clearTimeout() {}, clearInterval() {}, Date: { now: () => clock.now },
+    document, setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {}, Date: { now: () => clock.now },
     XMLHttpRequest,
     window: {
       parent, XMLHttpRequest, innerWidth: 1920, requestAnimationFrame(fn: () => void) { fn(); },
@@ -94,7 +94,94 @@ function startPlayer(html: string, parent: object, visible: () => boolean, XMLHt
   };
   runInNewContext(script[1], sandbox);
   nodes.search.children = [nodes.q, nodes.find ??= element('find')];
-  return { player, document, nodes, element, clock, sandbox, get locks() { return locks; } };
+  function connectVideo(initialState = 1) {
+    let state = initialState;
+    let events!: { onReady(): void; onStateChange(e: { data: number }): void; onAutoplayBlocked(): void };
+    const YT = { Player: class {
+      constructor(_frame: unknown, options: { events: typeof events }) { events = options.events; }
+      getPlayerState() { return state; }
+      getDuration() { return 100; }
+      getCurrentTime() { return 25; }
+      getPlaylist() { return []; }
+      getPlaylistIndex() { return -1; }
+    } };
+    Object.assign(sandbox, { YT });
+    Object.assign(sandbox.window, { YT });
+    (sandbox.window as typeof sandbox.window & { onYouTubeIframeAPIReady(): void }).onYouTubeIframeAPIReady();
+    events.onReady();
+    return {
+      change(data: number) { state = data; events.onStateChange({ data }); },
+      blocked() { events.onAutoplayBlocked(); }
+    };
+  }
+  return { player, document, nodes, element, clock, sandbox, connectVideo, get locks() { return locks; } };
+}
+
+for (const path of ['/tizen-player', '/legacy']) {
+  test(path + ' hides all controls until playback and restores the selected control after buffering', async () => {
+    const html = await render(origin + path + '?lang=it&v=abc12345678');
+    const { nodes, document, player, connectVideo } = startPlayer(html, { postMessage() {} },
+      () => true, class { open() {} send() {} });
+    const press = (keyCode: number) => {
+      const event = { keyCode, repeat: false, preventDefault() {}, stopImmediatePropagation() {} };
+      player.keydown(event);
+      player.keyup(event);
+    };
+    function loading() {
+      assert.equal(nodes.waiting.hidden, false);
+      assert.equal(nodes.controls.hidden, true);
+      assert.equal(document.activeElement.id, 'watch');
+    }
+    loading();
+    const video = connectVideo(-1);
+    video.change(-1);
+    press(13);
+    video.change(3);
+    press(40);
+    loading();
+    video.change(1);
+    assert.equal(nodes.waiting.hidden, true);
+    assert.equal(nodes.controls.hidden, false);
+    assert.equal(document.activeElement.id, 'pausePlay');
+    press(39);
+    assert.equal(document.activeElement.id, 'skipForward');
+    video.change(3);
+    video.change(3);
+    loading();
+    video.change(1);
+    assert.equal(document.activeElement.id, 'skipForward');
+    press(40);
+    assert.equal(document.activeElement.id, 'seek');
+    video.change(3);
+    loading();
+    video.change(2);
+    assert.equal(document.activeElement.id, 'seek');
+    video.change(3);
+    press(39);
+    video.change(1);
+    assert.equal(document.activeElement.id, 'q');
+    assert.equal(nodes.controls.hidden, true);
+  });
+
+  test(path + ' keeps Play accessible when autoplay is blocked', async () => {
+    const html = await render(origin + path + '?lang=it&v=abc12345678');
+    const { nodes, document, connectVideo } = startPlayer(html, { postMessage() {} },
+      () => true, class { open() {} send() {} });
+    connectVideo(-1).blocked();
+    assert.equal(nodes.waiting.hidden, true);
+    assert.equal(nodes.controls.hidden, false);
+    assert.equal(document.activeElement.id, 'pausePlay');
+  });
+
+  test(path + ' accepts a video already cued when the iframe becomes ready', async () => {
+    const html = await render(origin + path + '?lang=it&v=abc12345678');
+    const { nodes, document, connectVideo } = startPlayer(html, { postMessage() {} },
+      () => true, class { open() {} send() {} });
+    connectVideo(5);
+    assert.equal(nodes.waiting.hidden, true);
+    assert.equal(nodes.controls.hidden, false);
+    assert.equal(document.activeElement.id, 'pausePlay');
+  });
 }
 
 test('only the widget announces readiness, even when the initial history request fails', async () => {
@@ -120,8 +207,9 @@ test('only the widget announces readiness, even when the initial history request
 test('Without results, Right returns to the video from Tizen search unless the keyboard is open', async () => {
   const html = await render(origin + '/tizen-player?lang=it&v=abc12345678');
   const parent = { postMessage() {} };
-  const { player, document, nodes, clock } = startPlayer(html, parent, () => true,
+  const { player, document, nodes, clock, connectVideo } = startPlayer(html, parent, () => true,
     class { open() {} send() {} });
+  connectVideo();
   const send = (type: string, code: number, repeat = false) =>
     player.message({ source: parent, origin: 'null', data: { type, code, repeat } });
   const press = (code: number) => { send('keydown', code); send('keyup', code); };
@@ -161,8 +249,9 @@ test('Without results, Right returns to the video from Tizen search unless the k
 test('With results, only Right on the first Tizen result returns to the video', async () => {
   const html = await render(origin + '/tizen-player?lang=it&v=abc12345678');
   const parent = { postMessage() {} };
-  const { player, document, nodes, element } = startPlayer(html, parent, () => true,
+  const { player, document, nodes, element, connectVideo } = startPlayer(html, parent, () => true,
     class { open() {} send() {} });
+  connectVideo();
   const press = (code: number) => {
     for (const type of ['keydown', 'keyup']) {
       player.message({ source: parent, origin: 'null', data: { type, code, repeat: false } });
@@ -206,8 +295,9 @@ test('With results, only Right on the first Tizen result returns to the video', 
 
 test('Right still selects the search button in the legacy video panel and on Tizen without a video', async () => {
   for (const path of ['/legacy?lang=it&v=abc12345678', '/tizen-player?lang=it']) {
-    const { player, document, nodes } = startPlayer(await render(origin + path),
+    const { player, document, nodes, connectVideo } = startPlayer(await render(origin + path),
       { postMessage() {} }, () => true, class { open() {} send() {} });
+    if (path.startsWith('/legacy')) connectVideo();
     const right = () => {
       const event = { keyCode: 39, repeat: false, preventDefault() {}, stopImmediatePropagation() {} };
       player.keydown(event);

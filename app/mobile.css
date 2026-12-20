@@ -6,14 +6,35 @@
   margin-left: 0;
 }
 
+@media (max-width: 760px) {
+  .radio-summary { display: none; }
+}
+
+@media (max-width: 480px) {
+  .visualizer-box .visualizer-bar { padding: 8px; gap: 4px; }
+  .visualizer-bar h2 { gap: 5px; font-size: 13px; }
+  .visualizer-bar .sound-mark { width: 20px; height: 20px; }
+  .visualizer-bar .view-switch button { padding: 10px 6px; font-size: 12px; }
+}
+
+@media (max-width: 374px) {
+  .visualizer-bar h2 > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
 @media (max-width: 650px) {
   input, select, textarea {
     font-size: 16px !important;
   }
 
-  button.mobile-action,
-  .input-panel .link-form button.mobile-action[type=submit],
-  .input-panel .link-form button.clear-link {
+  .search-query input { font-size: 17px !important; }
+
+  button.mobile-action {
     position: relative;
     display: inline-flex;
     align-items: center;
@@ -24,9 +45,26 @@
     padding: 0;
   }
 
+  .advanced-search .search-query button[type=submit] {
+    min-width: var(--search-height);
+    padding: 0;
+  }
+
   .mobile-action-icon {
     display: block;
   }
+
+  .visualizer-bar button.mobile-action,
+  .radio-toolbar button.mobile-action {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+  .radio-toolbar { padding: 8px; gap: clamp(4px, 1.5vw, 8px); }
+  .radio-readout { margin-inline: 0; text-align: center; }
+  .radio-info summary { min-height: 44px; margin-inline: auto; gap: 6px; }
+  .radio-position { gap: 3px; font-size: 12px; }
+  .radio-position strong { font-size: 13px; }
 
   .mobile-action .mobile-action-label,
   .link-form button.mobile-action .mobile-action-label {
@@ -39,7 +77,7 @@
     white-space: nowrap;
   }
 
-  .input-panel .link-form {
+  .listening-section .link-form {
     gap: 4px;
   }
 
@@ -51,4 +89,11 @@
     min-width: 0;
     overflow-wrap: anywhere;
   }
+}
+
+@media (max-width: 360px) {
+  .radio-toolbar { padding-inline: 5px; gap: 4px; }
+  .radio-info summary { gap: 4px; }
+  .radio-position { gap: 1px; font-size: 11px; }
+  .radio-position strong { font-size: 12px; }
 }

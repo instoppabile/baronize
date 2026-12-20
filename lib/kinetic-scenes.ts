@@ -917,7 +917,7 @@ function turnProgress(distance:number,length:number){
 }
 type CheetahFrame={image:HTMLCanvasElement,time:number};
 type Clip={
-  video:HTMLVideoElement,last:number,elapsed:number,rate:number,minRate:number,maxRate:number,
+  video:HTMLVideoElement,last:number,elapsed:number,rate:number,minRate:number,maxRate:number,motion:number,
   kick:number,snare:number,hat:number,level:number,multiplier:number,turn:number,nextTurn:number,
   clock:number,beat:number,frames:CheetahFrame[],pool:CheetahFrame[],replay:boolean,disabled:boolean
 };
@@ -952,10 +952,12 @@ export function attachCheetah(c:Brush,refresh:()=>void,fail:()=>void){
   video.playsInline=true;
   video.onloadeddata=refresh;
   video.onerror=fail;
-  clips.set(c,{video,last:0,elapsed:0,rate:1,minRate:.1,maxRate:2.6,kick:0,snare:0,hat:0,
-    level:0,multiplier:1,turn:0,nextTurn:32,clock:0,beat:0,frames:[],pool:[],replay:false,disabled:false});
+  const clip:Clip={video,last:0,elapsed:0,rate:1,minRate:.1,maxRate:2.6,motion:1,kick:0,snare:0,hat:0,
+    level:0,multiplier:1,turn:0,nextTurn:32,clock:0,beat:0,frames:[],pool:[],replay:false,disabled:false};
+  clips.set(c,clip);
   video.src='/cheetah.mp4';
   return {
+    setMotion(value:number){clip.motion=value;},
     pause(){video.pause();},
     destroy(){
       clips.delete(c);
@@ -1071,7 +1073,7 @@ const cheetah:Effect=(c,w,h,r,t,b,m,a,seconds,still,music)=>{
       const smoothing=beats/(brake<1 ? .12 : .7);
       const change=(target-clip.rate)*(1-Math.exp(-smoothing));
       clip.rate+=max(-2*dt,min(2*dt,change));
-      const rate=max(clip.minRate,min(clip.maxRate,clip.rate<.104 ? .1 : clip.rate));
+      const rate=max(clip.minRate,min(clip.maxRate,clip.rate<.104 ? .1 : clip.rate*clip.motion));
       if(Math.abs(video.playbackRate-rate)>.004 || (rate===.1 && video.playbackRate!==rate)){
         try{video.playbackRate=rate;}catch{
           // A rejected slow rate must not disable later accelerations.

@@ -16,7 +16,7 @@ test('TV falls back to ambient on stale time, resyncs and respects pause',()=>{
     visualToggle:button,stage,art,visual:{scrollIntoView(){}},
     scenePicker:{appendChild(){},focus(){}}
   };
-  let sample!:()=>RhythmSample;
+  let sample!:()=>RhythmSample, playing!:()=>boolean, wakes=0;
   const viz=runInNewContext(visualScript+';createVisual()',{
     player,Date:{now:()=>now},setTimeout(){},
     el:(id:string)=>elements[id]??{},
@@ -25,11 +25,18 @@ test('TV falls back to ambient on stale time, resyncs and respects pause',()=>{
       head:{appendChild:(script:{onload:()=>void})=>script.onload()}
     },
     window:{BaronRhythm:createRhythm,BaronVisuals:{
-      scenes:['Prism EQ'],animate(...args:unknown[]){sample=args[7] as typeof sample;}
+      scenes:['Prism EQ'],animate(...args:unknown[]){
+        sample=args[7] as typeof sample;
+        playing=args[3] as typeof playing;
+        return {wake(){wakes++;}};
+      }
     }}
   });
   button.onclick();
+  assert.equal(playing(),false);
   viz.state(1);
+  assert.equal(playing(),true);
+  assert.equal(wakes,1);
   assert.equal(sample()?.running,true);
   now=900;
   assert.equal(sample(),null);
@@ -37,13 +44,14 @@ test('TV falls back to ambient on stale time, resyncs and respects pause',()=>{
   assert.equal(sample()?.time,11);
   state=2;
   viz.state(state);
+  assert.equal(playing(),false);
   assert.equal(sample()?.running,false);
 });
 
 for(const scenario of ['missing','throw','callback','stalled','black','healthy','limited','tizen','skip']){
   test('TV visual recovery: '+scenario,()=>{
     const tasks=new Map<number,{fn:()=>void,delay:number}>();
-    let serial=0,starts=0,painted=0,label='',heartbeat=()=>{};
+    let serial=0,starts=0,painted=0,label='',heartbeat=()=>{},now=100;
     function step(delay:number){
       const task=[...tasks].find(([,v])=>v.delay===delay);
       assert.ok(task);
@@ -68,6 +76,7 @@ for(const scenario of ['missing','throw','callback','stalled','black','healthy',
       play(){playing=true},pause(){playing=false},setAttribute(){},removeAttribute(){},load(){}};
     const profiles:boolean[]=[];
     const viz=runInNewContext(visualScript+';createVisual()',{
+      Date:{now:()=>now},
       el:(id:string)=>nodes[id]??={},
       setTimeout(fn:()=>void,delay:number){tasks.set(++serial,{fn,delay});return serial;},
       clearTimeout(id:number){tasks.delete(id)},
@@ -86,6 +95,26 @@ for(const scenario of ['missing','throw','callback','stalled','black','healthy',
       }}
     });
     nodes.visualToggle.onclick();
+    if(scenario==='missing'){
+      assert.ok(painted>0);
+      assert.ok(![...tasks.values()].some(t=>t.delay===55));
+      viz.state(1);
+      now+=55;step(55);
+      viz.state(2);
+      now+=55;step(55);
+      const atPause=painted;
+      now+=1000;step(55);
+      assert.ok(painted>atPause);
+      now+=1000;step(55);
+      assert.ok(![...tasks.values()].some(t=>t.delay===55));
+      viz.state(1);
+      assert.ok([...tasks.values()].some(t=>t.delay===55));
+    }
+    if(scenario==='healthy'){
+      step(2000);step(2000);
+      assert.equal(starts,1);
+    }
+    viz.state(1);
     if(scenario==='stalled'){step(2000);step(2000);}
     if(scenario==='black'){heartbeat();step(2000);heartbeat();step(2000);}
     if(['black','healthy','tizen','limited','skip'].includes(scenario)){

@@ -30,12 +30,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function Page({ params }: Props) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
-  return <>
-    <div className="account-nav public-toolbar">
-      <span>YouTube Visualizer</span>
+  return <Experience>
+    <div className="public-toolbar">
       <LanguageLinks locale={locale}/>
-      <a href="/login">{locale === 'it' ? 'Accedi' : 'Sign in'}</a>
     </div>
-    <Experience/>
-  </>;
+  </Experience>;
 }

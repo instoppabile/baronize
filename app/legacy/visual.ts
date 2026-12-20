@@ -3,13 +3,13 @@ export const visualScript = String.raw`
 function createVisual(){
   var panel=el('visual'), stage=el('stage'), canvas=el('art'), open=el('visualToggle');
   var picker=el('scenePicker'), failure=el('visualFailure'), wide=el('wide'), exit=el('exitArt');
-  var ctx, mode=0, running=0, last=0, t=0, distance=0, paused=false, motion=1, videoFull=false;
+  var ctx, mode=0, running=0, last=0, t=0, distance=0, paused=true, releaseStart=null, videoFull=false;
   var W=768,H=432, tau=Math.PI*2, sin=Math.sin, cos=Math.cos, peaks=[], stars=[], palette=[];
   var i, bg, spectrum, glow, original='', active=false;
   var rhythm=null, tap=el('tapTempo'), tapTimer;
   function sample(){
     var value=rhythm && rhythm.read(player,Date.now());
-    var hidden=!value||!value.running;
+    var hidden=paused||!value||!value.running;
     if(tap.hidden!==hidden)tap.hidden=hidden;
     // Slow TV iframes can stop reporting time while audio keeps playing.
     // Use the free-running ambient clock until a fresh sample arrives.
@@ -207,10 +207,9 @@ function createVisual(){
     try{pulse=sample();}catch(ignore){rhythm=null;}
     // Keep hue changes smooth through beat accents and ambient speed ramps.
     colorTime+=dt;
-    motion+=((paused ? .18 : 1)-motion)*(1-Math.exp(-dt*5));
     if(mode===2){
       warpTempo+=((pulse&&pulse.bpm||120)-warpTempo)*(1-Math.exp(-dt*.9));
-      warpBeat+=dt*motion*warpTempo/60;
+      warpBeat+=dt*warpTempo/60;
       warpFlow=.5+.5*sin(tau*warpBeat/64);
       dt*=warpTempo/120*(.42+1.35*warpFlow);
     }else if(mode!==3&&pulse)dt*=pulse.running ? .65+1.6*Math.exp(-6*((pulse.beat%1+1)%1)):1;
@@ -219,8 +218,8 @@ function createVisual(){
       var amount=(mode===7||mode===8) ? .32 : .18;
       dt*=1+amount*sin(colorTime*.38+sin(colorTime*.19));
     }
-    t+=dt*motion;ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
-    if(mode===0)eq(dt);else if(mode===1)spectral();else if(mode===2)warp();else if(mode===3)space(dt*motion,pulse);
+    t+=dt;ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+    if(mode===0)eq(dt);else if(mode===1)spectral();else if(mode===2)warp();else if(mode===3)space(dt,pulse);
     else{
       ctx.save();ctx.translate(384,216);
       if(mode!==6){ctx.fillStyle=glow;ctx.fillRect(-95,-95,190,190);}
@@ -228,17 +227,18 @@ function createVisual(){
       ctx.restore();
     }
   }
-  var engine=null, shared=null, names=[], loading=false, failed=false;
+  var engine=null, shared=null, names=[], loading=false, failed=false, restartMonitor=null;
   var simple=['EQ','Spectral','Warp','Time Traveler','Silk','Halo','Outrun','Orrery','Cathedral'], generation=0, monitor=0;
   var profile=/Tizen[ /][1-4](?:[.; )]|$)/i.test((window.navigator||{}).userAgent||'')?'limited':'full';
   var blocked={}, misses=0, direction=1;
   function stop(){
     generation++;
+    restartMonitor=null;
     if(monitor){clearTimeout(monitor);monitor=0;}
     var old=engine;engine=null;
     if(old)try{old.destroy();}catch(ignore){}
     if(running){clearTimeout(running);running=0;}
-    last=0;
+    last=0;releaseStart=null;
   }
   function freshCanvas(){
     var next=canvas.cloneNode(false);
@@ -280,10 +280,30 @@ function createVisual(){
     failure.hidden=false;
     if(stage.contains(document.activeElement))failure.focus();
   }
+  function audible(){
+    if(paused)return false;
+    try{
+      if(player&&player.isMuted&&player.isMuted())return false;
+      if(player&&player.getVolume&&player.getVolume()===0)return false;
+    }catch(ignore){}
+    return true;
+  }
   function tick(){
     try{
-      var now=Date.now();
-      draw(last?Math.max(0,Math.min(.12,(now-last)/1000)):0);
+      var now=Date.now(), motion=1;
+      running=0;
+      if(audible())releaseStart=null;
+      else{
+        if(releaseStart===null)releaseStart=now;
+        var progress=Math.min(1,Math.max(0,(now-releaseStart)/2000));
+        if(!last||progress===1){
+          if(!last)draw(0);
+          if(!paused)running=setTimeout(tick,250);
+          return;
+        }
+        motion=1-progress*progress*(3-2*progress);
+      }
+      draw(last?Math.max(0,Math.min(.12,(now-last)/1000))*motion:0);
       last=now;
       running=setTimeout(tick,Math.max(10,55-(Date.now()-now)));
     }catch(e){fail();}
@@ -309,7 +329,7 @@ function createVisual(){
     function check(){
       if(id!==generation)return;
       if(document.hidden||stage.hidden||videoFull)return;
-      if(!paused){
+      if(audible()){
         if(!visible)visible=hasImage();
         if(!visible&&++blanks>=2)return broken();
         var still=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -327,7 +347,12 @@ function createVisual(){
       return;
     }
     engine=instance;
-    monitor=setTimeout(check,2000);
+    restartMonitor=function(){
+      if(monitor)clearTimeout(monitor);
+      frames=0;
+      monitor=setTimeout(check,2000);
+    };
+    restartMonitor();
   }
   function ready(){
     if(!loading)return;
@@ -429,6 +454,16 @@ function createVisual(){
   document.addEventListener('fullscreenchange',changed);
   document.addEventListener('webkitfullscreenchange',changed);
   document.addEventListener('visibilitychange',sync);
-  return {state:function(n){paused=n!==1;},video:function(v){if(videoFull!==v){videoFull=v;sync();}}};
+  function state(n){
+    var wasPaused=paused;
+    paused=n!==1;
+    if(paused){tap.hidden=true;return;}
+    if(stage.hidden||document.hidden||videoFull||failed)return;
+    // Let the first frame arrive before checking for a stalled TV renderer.
+    if(wasPaused&&restartMonitor)restartMonitor();
+    if(engine&&engine.wake)engine.wake();
+    else if(!shared&&ctx&&!running){last=0;tick();}
+  }
+  return {state:state,video:function(v){if(videoFull!==v){videoFull=v;sync();}}};
 }
 `;

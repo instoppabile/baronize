@@ -12,6 +12,25 @@ export class EmbedHistory {
     this.entries = [entry, ...this.entries.filter(item => item.link !== entry.link)].slice(0, 100);
     return { ...entry };
   }
+  randomPlaylist(exclude: string | null = null, random = Math.random): string | null {
+    const sources = this.entries.flatMap(({link}) => {
+      const source = youtubeSource(link);
+      if (!source) return [];
+      // Start a Mix from a single video without changing the saved link.
+      const playlist = source.playlistId ? source : youtubeSource('https://youtu.be/' + source.videoId);
+      return playlist ? [playlist] : [];
+    });
+    if (!sources.length) return null;
+    const others = sources.filter(source => source.playlistId !== exclude);
+    const choices = others.length ? others : sources;
+    return choices[Math.floor(random() * choices.length)].watchUrl;
+  }
+  read(params: URLSearchParams) {
+    if (params.get('random') === 'playlist') {
+      return { link: this.randomPlaylist(params.get('exclude')) };
+    }
+    return this.page(Number(params.get('page') ?? 1), Number(params.get('pageSize')));
+  }
   page(requested = 1, requestedSize = PAGE_SIZE) {
     const size = Number.isSafeInteger(requestedSize) && requestedSize > 0
       ? Math.min(requestedSize, PAGE_SIZE)

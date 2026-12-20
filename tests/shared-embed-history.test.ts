@@ -23,3 +23,15 @@ test('persistent community history survives object recreation and retains only 1
   assert.ok(result.items.at(-1).link.includes('00000000003'));
   assert.deepEqual(Object.keys(values.get('entries')[0]).sort(), ['addedAt', 'link']);
 });
+
+test('the community object selects from the full archive without writing to storage', async () => {
+  const entries = [
+    {link: 'https://youtu.be/00000000001?list=PLcurrent', addedAt: ''},
+    {link: 'https://youtu.be/00000000002?list=PLother', addedAt: ''},
+  ];
+  const object = new EmbedHistoryObject({storage: {get: async () => entries}});
+  const response = await object.fetch(new Request('https://history/?pageSize=1&random=playlist&exclude=PLcurrent'));
+  assert.deepEqual(await response.json(), {
+    link: 'https://www.youtube.com/watch?v=00000000002&list=PLother&start_radio=1',
+  });
+});

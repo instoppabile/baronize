@@ -108,7 +108,8 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
   const renderer=rendererIds[index];
   const scene=renderer-2;
   const extra=extraScenes[renderer-originals.length];
-  const clip=extra?.name==='Cheetah'?attachCheetah(ctx,refresh,fail):null;
+  let painted=false;
+  const clip=extra?.name==='Cheetah'?attachCheetah(ctx,()=>{painted=false;refresh();},fail):null;
   const warpPalette=scene===2 ? createWarpPalette(onInitialColor) : null;
   let warpTempo=120,warpFlow=.5,warpEnergy=0;
   const levels=new Float32Array(1024), peaks=new Float32Array(1024);
@@ -127,7 +128,9 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
   const nebula=scene===8 ? createNebula(tv?min(960,canvas.clientWidth):canvas.clientWidth,()=>density[quality]) : null;
   const travel=scene===7 ? createTraveller(()=>density[quality],onInitialColor) : null;
   const reduced = typeof matchMedia==='undefined' ? null : matchMedia('(prefers-reduced-motion: reduce)');
-  let painted=false;
+  let moving=false, releaseStart=0;
+  let muteTimer: ReturnType<typeof setTimeout> | undefined;
+  const silent={running:false,time:0,beat:0,bpm:120};
   let w=0,h=0, frame=0, last=0, age=0, t=0, lowLevel=0, midLevel=0, highLevel=0, visible=true;
   const stars = Array.from({length:limited?100:540}, (_,i)=>[i*2.39996,Math.random(),Math.random()]);
   function band(lo:number,hi:number, hz:number) {
@@ -143,11 +146,39 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
   function render(now:number) {
     frame=0;
     if(!visible || !w || !h){clip?.pause();return;}
-    const still=paused || !!reduced?.matches;
     const meter=signal();
-    if(!still) frame=requestAnimationFrame(draw);
+    const playerRunning=playing();
+    let audible=playerRunning;
+    if(playerRunning && !meter){
+      try{
+        const player=volumeSource?.();
+        audible=!player?.isMuted?.() && player?.getVolume?.()!==0;
+      }catch{ /* Keep the playback event authoritative while the iframe changes. */ }
+    }
+    const driven=!!meter || audible;
+    const frozen=paused || !!reduced?.matches;
+    // Slow the scene clock itself so time, hue and beat-driven effects stop together.
+    if(driven && !frozen){
+      moving=true;
+      releaseStart=0;
+    }else if(moving && !releaseStart){
+      releaseStart=now;
+    }
+    const progress=releaseStart ? min(1,max(0,(now-releaseStart)/2000)) : 0;
+    if(progress>=1 || frozen) moving=false;
+    const motion=moving ? 1-progress*progress*(3-2*progress) : 0;
+    const still=!moving;
+    if(still){
+      last=0;
+      clip?.pause();
+      // YouTube does not send a playback event when the volume is restored.
+      if(!frozen && playerRunning && !driven && muteTimer===undefined){
+        muteTimer=setTimeout(()=>{muteTimer=undefined;wake();},250);
+      }
+      if(!frozen && painted)return;
+    }else frame=requestAnimationFrame(draw);
     const elapsed=now-last;
-    if(!still && last && elapsed < (limited?[80,62][quality]:tv?[48,39,32,15][quality]:meter||playing()?15:32)) return;
+    if(!still && last && elapsed < (limited?[80,62][quality]:tv?[48,39,32,15][quality]:driven?15:32)) return;
     if(!still && last && !document.hidden){
       slow=elapsed>(limited?(quality?125:190):tv && quality>0?[100,80,60,30][quality]:125)?slow+1:0;
       fast=elapsed<[57,54,38,20][quality]?fast+1:0;
@@ -158,11 +189,12 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
         quality++;slow=fast=0;measure();
       }
     }
-    const sync=meter ? null : rhythm?.();
-    // Buffering affects audio energy only. Scene time belongs to the visual.
-    const dt=min(limited ? .12 : .05,(now-last)/1000);
+    const sync=meter ? null : driven ? rhythm?.() : silent;
+    const dt=min(limited ? .12 : .05,elapsed/1000)*motion;
     const colors=scene===6 ? tesseractPalette(hueTime) : scene===10 ? teslaPalette(hueTime) : warpPalette ? warpPalette(still?0:dt) : palettes[max(0,scene)];
-    last=now;
+    if(!still)last=now;
+    painted=true;
+    clip?.setMotion(motion);
     age+=dt;
     const intro=still||!dt?0:exp(-age*4);
     if(meter && (!still || age===dt)) {
@@ -221,7 +253,6 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
       ctx.save();
       ctx.globalAlpha=1;
       if(extra.name!=='Opal' && extra.name!=='Vortex' && extra.name!=='Moiré') ctx.translate(0,(top-bottom)/2);
-      painted=true;
       extra.draw(ctx,w,clip || extra.name==='Caldera'?safeH:h,min(safeW,safeH)/2,t,bass,mid,high,hueTime,still,music);
       ctx.restore();
       return;
@@ -279,10 +310,10 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
     ctx.globalAlpha=1;
     if(scene>=3) {
       if(scene===6){
-        // Keep the background and beat clock running even when the object is muted.
+        // A live input can drive this scene independently of YouTube's volume.
         try{
-          const player=volumeSource?.();
-          const volume=player?.isMuted?.() ? 0 : player?.getVolume?.();
+          const player=meter ? null : volumeSource?.();
+          const volume=meter ? 75 : player?.isMuted?.() ? 0 : player?.getVolume?.();
           if(typeof volume==='number' && Number.isFinite(volume))volumeScale=max(0,min(1,volume/75));
         }catch{ /* Keep the last scale while the iframe is being replaced. */ }
         if(!volumeScale)return;
@@ -330,6 +361,9 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
     cancelAnimationFrame(frame);
     frame=requestAnimationFrame(draw);
   }
+  function wake(){
+    if(!stopped && !paused && !frame && visible)refresh();
+  }
   const head=canvas.parentElement?.querySelector<HTMLElement>('.vision-head');
   const controls=canvas.parentElement?.querySelector<HTMLElement>('.vision-bottom');
   function measure(){
@@ -354,6 +388,7 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
   });
   function destroy(){
     stopped=true;
+    clearTimeout(muteTimer);
     clip?.destroy();
     cancelAnimationFrame(frame);
     canvas.style.removeProperty('filter');
@@ -379,9 +414,10 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
   }catch{fail();}
   return {
     resize:resizeCanvas,
+    wake,
     pause(value:boolean){
       paused=value;
-      if(value)clip?.pause();
+      if(value){clip?.pause();moving=false;last=0;}
       // Keep every pixel intact, including the pending first paint after a resize.
       if(value && extra && 'freezeFrame' in extra && extra.freezeFrame){
         if(painted) cancelAnimationFrame(frame);

@@ -44,16 +44,20 @@ export default function Visualizer({open,capture,status,playing,mode,video,hasVi
   const canvas=useRef<HTMLCanvasElement>(null);
   const engine=useRef<ReturnType<typeof animate>|null>(null);
   const frozen=useRef(false);
-  const active=useRef(playing);
+  const active=useRef(false);
   const live=useRef(status==='running');
-  useEffect(()=>{live.current=status==='running';},[status]);
   const [failed,setFailed]=useState(false);
   const [scene,setScene]=useState(0);
   const [colors,setColors]=useState(openingColors);
   const light=colors[scenes[scene]];
   const [paused,setPaused]=useState(false);
   const [idle,setIdle]=useState(false);
-  useEffect(()=>{active.current=playing;},[playing]);
+  useEffect(()=>{
+    // Measured silence must not restart the synthetic beat while capture is active.
+    live.current=status==='running';
+    active.current=playing && hasVideo && status!=='waiting';
+    engine.current?.wake();
+  },[playing,hasVideo,status]);
   useEffect(()=>{
     if(!open || !canvas.current) return;
     setFailed(false);

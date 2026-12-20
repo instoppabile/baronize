@@ -88,6 +88,29 @@ test('silence remains a waiting state and a suspended context offers resume', as
   const other = fixture(); other.context.state = 'suspended'; const suspended = new AudioCapture(other.deps);
   try { const connecting = suspended.connect(); other.release(other.stream); await connecting; assert.equal(other.statuses.at(-1), 'suspended'); await suspended.resume(); assert.ok(other.calls.filter(c=>c==='resume').length>=3); } finally { suspended.stop(); }
 });
+test('tab and microphone capture wake on sound, ignore short gaps and release sustained silence', async t => {
+  t.mock.timers.enable({apis:['setInterval']});
+  for (const microphone of [false,true]) {
+    const f=fixture();
+    let level=microphone ? .0008 : 0;
+    f.meter.getFloatTimeDomainData=samples=>samples.fill(level);
+    const capture=new AudioCapture({...f.deps,microphone});
+    try {
+      const connecting=capture.connect();f.release(f.stream);await connecting;
+      assert.equal(f.statuses.at(-1),'waiting');
+      level=.05;t.mock.timers.tick(40);
+      assert.equal(f.statuses.at(-1),'running');
+      level=0;t.mock.timers.tick(40);
+      assert.equal(f.statuses.at(-1),'running');
+      t.mock.timers.tick(40);t.mock.timers.tick(40);
+      assert.equal(f.statuses.at(-1),'waiting');
+      level=.05;t.mock.timers.tick(40);
+      assert.equal(f.statuses.at(-1),'running');
+      f.audio.muted=true;t.mock.timers.tick(40);
+      assert.equal(f.statuses.at(-1),'muted');
+    } finally { capture.stop(); }
+  }
+});
 test('repeated connect clicks do not open duplicate pickers', async () => {
   const f = fixture(), capture = new AudioCapture(f.deps);
   try { const first = capture.connect(); await capture.connect(); f.release(f.stream); await first; assert.equal(f.calls.filter(c=>c==='picker').length, 1); } finally { capture.stop(); }

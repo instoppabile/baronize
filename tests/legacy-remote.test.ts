@@ -1,7 +1,12 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {runInNewContext} from 'node:vm';
-import {remote} from '../app/legacy/tv.ts';
+import {remote,tvStyle} from '../app/legacy/tv.ts';
+
+test('TV transport draws a circular focus ring instead of the default outline',()=>{
+  assert.match(tvStyle,/#transport button\{[^}]*border-radius:50%/);
+  assert.match(tvStyle,/#transport button:focus\{[^}]*outline:none[^}]*box-shadow:[^}]*#d5fb75/);
+});
 
 test('TV: default pointer steering, held arrows, playlist boundaries, visuals and menu',()=>{
   type Point = {clientX:number, clientY:number};
@@ -51,7 +56,8 @@ test('TV: default pointer steering, held arrows, playlist boundaries, visuals an
   // Globals installed by the legacy script in the VM.
   const ctx=sandbox as typeof sandbox & {
     show(index:number):void, advance?:number,probe?:number,viz:{state():void,video():void},cinemaOwnsScreen:boolean,
-    renderCards(box:MockNode,items:{videoId:string}[]):void, songs:string[]
+    renderCards(box:MockNode,items:{videoId:string}[]):void, songs:string[],
+    syncWaitingControls(active:boolean,playable?:boolean):void
   };
   ctx.show(0);
   assert.equal(document.activeElement.id,'q');
@@ -78,6 +84,16 @@ test('TV: default pointer steering, held arrows, playlist boundaries, visuals an
   assert.equal(document.activeElement.id,'pausePlay');
   idle();
   assert.equal(el('controls').hidden,true);
+  el('waiting').hidden=false;
+  ctx.syncWaitingControls(true);
+  el('waiting').hidden=true;
+  playing=false;
+  press('Enter');
+  assert.equal(playing,true);
+  assert.equal(el('controls').hidden,true);
+  ctx.syncWaitingControls(false,true);
+  assert.equal(el('controls').hidden,true);
+  assert.equal(document.activeElement.id,'watch');
   press('Enter');
   press('ArrowDown');
   assert.equal(document.activeElement.id,'seek');
@@ -194,12 +210,14 @@ test('TV: default pointer steering, held arrows, playlist boundaries, visuals an
   assert.equal(el('overlay').hidden,false);
   assert.equal(document.activeElement.id,'q');
   press('Escape');
-  Object.assign(ctx,{viz:{state(){},video(){}},waiting(){},transport(){},releaseScreen(){}});
+  let visualState=1;
+  Object.assign(ctx,{viz:{state(value:number){visualState=value;},video(){}},waiting(){},transport(){},releaseScreen(){}});
   el('goHome').click=()=>el('goHome').onclick?.({clientX:0,clientY:0});
   press('ArrowLeft');press('ArrowLeft');press('ArrowUp');
   assert.equal(ctx.frame,video);
   press('Enter');
   assert.equal(ctx.frame,null);
+  assert.equal(visualState,-1);
   el('q').value='';
   ctx.show(0);
   press('ArrowLeft');

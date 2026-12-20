@@ -14,7 +14,7 @@ export async function sharedEmbedHistory(request: Request): Promise<Response> {
   }
   if (request.method === 'GET') {
     const { searchParams } = new URL(request.url);
-    return Response.json(embedHistory().page(Number(searchParams.get('page') ?? 1), Number(searchParams.get('pageSize'))));
+    return Response.json(embedHistory().read(searchParams));
   }
   const { link } = await request.json();
   return Response.json(embedHistory().add(link), { status: 201 });

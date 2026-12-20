@@ -18,7 +18,7 @@ export default function AccountNav({ user }: { user: User }) {
   return (
     <div className="account-nav">
       <span>{user.username}</span>
-      <Link href="/">YouTube</Link>
+      <Link href="/">Baronize</Link>
       <Link href="/iptv">IPTV</Link>
       <Link href="/account">Password</Link>
       {user.role === 'admin' && <Link href="/admin">Admin</Link>}

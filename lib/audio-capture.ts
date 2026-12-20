@@ -6,6 +6,7 @@ export function isFirefox(userAgent: string): boolean {
   return /(?:Firefox|FxiOS)\//i.test(userAgent);
 }
 type Dependencies = {
+  microphone?: boolean;
   context(): AudioContext;
   select(): Promise<MediaStream>;
   status(status: AudioStatus): void;
@@ -73,18 +74,25 @@ export class AudioCapture {
       this.meter.connect(this.sink);
       void context.resume().catch(() => {});
       const samples = new Float32Array(this.meter.fftSize);
-      let heardUntil = 0;
+      // Ignore the microphone noise floor. The animation engine handles the long release.
+      const threshold = this.deps.microphone ? 0.003 : 0.0001;
+      let quietSamples = 3;
+      let previous: AudioStatus | undefined;
+      const report = (status: AudioStatus) => {
+        if (previous !== status) this.deps.status(status);
+        previous = status;
+      };
       const sample = () => {
-        if (context.state !== 'running') { this.deps.status('suspended'); return; }
-        if (track.muted || !track.enabled) { this.deps.status('muted'); return; }
+        if (context.state !== 'running') { quietSamples = 3; report('suspended'); return; }
+        if (track.muted || !track.enabled) { quietSamples = 3; report('muted'); return; }
         this.meter?.getFloatTimeDomainData(samples);
         let energy = 0;
         for (const value of samples) energy += value * value;
-        if (energy / samples.length > 0.00000001) heardUntil = Date.now() + 1500;
-        this.deps.status(heardUntil > Date.now() ? 'running' : 'waiting');
+        quietSamples = energy / samples.length > threshold * threshold ? 0 : Math.min(3, quietSamples + 1);
+        report(quietSamples < 3 ? 'running' : 'waiting');
       };
       sample();
-      this.timer = setInterval(sample, 250);
+      this.timer = setInterval(sample, 40);
     } catch (error) {
       if (generation !== this.generation) return;
       selected?.getTracks().forEach(t => t.removeEventListener('ended', this.ended));

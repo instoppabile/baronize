@@ -139,6 +139,13 @@ test('Cheetah loops muted, fits the canvas and tints the video',()=>{
     assert.notDeepEqual(mist,initialMist);
     assert.notEqual(colors[15],colors[30]);
     assert.equal(video.paused,false);
+    const playingRate=video.playbackRate;
+    clip.setMotion(.5);
+    scene.draw(ctx,960,600,270,0,1,0,0,2,false);
+    assert.ok(video.playbackRate<playingRate);
+    clip.pause();
+    assert.equal(video.paused,true);
+    clip.setMotion(1);
     viewport=1440;
     trails.length=0;
     for(let frame=0;frame<300;frame++){

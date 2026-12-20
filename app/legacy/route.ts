@@ -313,12 +313,18 @@ const client = (tizen: boolean) => String.raw`
       probe=setTimeout(findSuggestions,state===0?0:${radioFallback.settleMs});
     }
   }
-  var waitTimer;
-  function waiting(active){
+  var waitTimer, onWaitingChange;
+  function playableState(state){
+    // Playing, paused or cued. The iframe can be ready before the video.
+    return state===1||state===2||state===5;
+  }
+  function waiting(active,playable){
     clearTimeout(waitTimer);
     el('waiting').hidden=!active;
-    if(active)el('status').textContent='';
-    if(active)waitTimer=setTimeout(function(){
+    if(onWaitingChange)onWaitingChange(active,playable);
+    if(!active)return;
+    el('status').textContent='';
+    waitTimer=setTimeout(function(){
       el('waiting').hidden=true;
       el('status').textContent=english?'Press OK to retry':'Premi OK per riprovare';
     },15000);
@@ -331,7 +337,8 @@ const client = (tizen: boolean) => String.raw`
         onReady:function(){
           if(frame!==target)return;
           ready=true;
-          if(player&&player.getPlayerState&&player.getPlayerState()===1){viz.state(1);waiting(false);transport(true);}
+          var state=player&&player.getPlayerState&&player.getPlayerState();
+          if(playableState(state)){viz.state(state);waiting(false,true);transport(state===1);}
           if(pendingPlay){pendingPlay=false;togglePlayback();}
           clearTimeout(probe);
           if(mix){
@@ -343,12 +350,12 @@ const client = (tizen: boolean) => String.raw`
           if(frame!==target)return;
           clearTimeout(probe);clearTimeout(advance);
           if(mix&&!mix.ids){cancelMix();mix={blocked:true};}
-          waiting(false);transport(false);el('status').textContent=english?'Press OK to play':'Premi OK per avviare';
+          viz.state(-1);waiting(false,true);transport(false);el('status').textContent=english?'Press OK to play':'Premi OK per avviare';
         },
         onStateChange:function(e){
           if(frame!==target)return;
           var ended=trackIndex;
-          waiting(e.data===3||e.data===-1);
+          waiting(e.data===3||e.data===-1,playableState(e.data));
           viz.state(e.data);clearTimeout(advance);
           if(e.data!==3)transport(e.data===1);
           mixState(e.data);
@@ -370,7 +377,7 @@ const client = (tizen: boolean) => String.raw`
         },
         onError:function(e){
           if(frame!==target)return;
-          waiting(false);transport(false);
+          viz.state(-1);waiting(false);transport(false);
           clearTimeout(advance);clearTimeout(probe);
           if(mix&&e.data!==153&&!mix.ids&&!mix.blocked){
             mix.failed=true;
@@ -386,6 +393,7 @@ const client = (tizen: boolean) => String.raw`
   }
   function start(){
     firstPlay=true;
+    viz.state(-1);
     waiting(true);
     transport(false);
     selected=frame.src.split('/embed/')[1].split('?')[0];
@@ -434,14 +442,14 @@ const client = (tizen: boolean) => String.raw`
     el('upNext').hidden=true;
     if(state&&list)nextTimer=setInterval(checkNext,500);
   }
-  function togglePlayback(){
+  function togglePlayback(retry){
     if(!frame)return;
     if(!ready){
       if(loading||player)pendingPlay=true;
       else el('status').textContent=english?'Player unavailable':'Player non disponibile';
       return;
     }
-    try{if(playing)player.pauseVideo();else player.playVideo();}catch(e){el('status').textContent=english?'Player unavailable':'Player non disponibile';}
+    try{if(playing&&retry!==true)player.pauseVideo();else player.playVideo();}catch(e){el('status').textContent=english?'Player unavailable':'Player non disponibile';}
   }
 
   function setVisuals(enabled){
@@ -549,6 +557,7 @@ const client = (tizen: boolean) => String.raw`
   }
 
   ${remote}
+  onWaitingChange=syncWaitingControls;
   function recent(page){
     var token=++serial, box=el('recent');
     el('prev').disabled=el('next').disabled=true;
@@ -615,7 +624,7 @@ const tizenBridge = String.raw`
     // The local file has an opaque origin. Only send lifecycle notifications.
     tizenHost.postMessage('baronize:ready','*');
     window.requestAnimationFrame(function(){
-      if(document.activeElement===document.body)focus(frame?toggle:q);
+      if(document.activeElement===document.body)focus(frame?(controls.hidden?el('watch'):toggle):q);
     });
   }
 `;

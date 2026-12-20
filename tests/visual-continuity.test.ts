@@ -27,7 +27,7 @@ test('Drops builds on beat subdivisions and thins out after the music fades',()=
   }
 });
 
-test('Drops keeps one crest hue and advances through buffering and a new song',()=>{
+test('Drops keeps a single hue, slows through buffering and resumes without a jump',()=>{
   let next:FrameRequestCallback|undefined;
   let running=true,time=150;
   const hues:number[]=[];
@@ -44,7 +44,7 @@ test('Drops keeps one crest hue and advances through buffering and a new song',(
   try{
     const engine=animate(canvas,scenes.indexOf('Drops'),()=>null,()=>running,false,()=>assert.fail(),true,
       ()=>({time,beat:time*2,bpm:120,running}));
-    let last=0;
+    let last=0,previousStep=Infinity;
     for(let i=1;i<=90;i++){
       running=i<20||i>=60;
       if(i===60)time=0;
@@ -55,10 +55,72 @@ test('Drops keeps one crest hue and advances through buffering and a new song',(
       if(i===1)assert.equal(hues.length,1);
       assert.ok(hues.length>0);
       assert.equal(new Set(hues).size,1);
-      if(last)assert.ok(Math.abs(hues[0]-last-.12)<1e-6);
+      if(last){
+        const step=hues[0]-last;
+        if(i>20 && i<60){
+          assert.ok(step>0 && step<previousStep);
+          if(i===59)assert.ok(step<.025);
+        }else assert.ok(Math.abs(step-.12)<1e-6);
+        previousStep=step;
+      }
       last=hues[0];
     }
     engine.destroy();
+  }finally{for(const key of Object.keys(mocks))Reflect.deleteProperty(globalThis,key);}
+});
+
+test('every idle scene paints once, coasts to a full stop and wakes on player or live audio',()=>{
+  let next:FrameRequestCallback|undefined, draws=0, playing=false, live=false;
+  const gradient=()=>({addColorStop(){}});
+  const context=(main=false)=>new Proxy({
+    canvas:{width:480,height:420},setTransform(){if(main)draws++;},
+    getTransform:()=>({a:1,d:1,e:240,f:210}),
+    createImageData:(w:number,h:number)=>({data:new Uint8ClampedArray(w*h*4)}),
+    createLinearGradient:gradient,createRadialGradient:gradient,createConicGradient:gradient,
+  },{get:(target,key)=>Reflect.get(target,key)??(()=>{})});
+  const video={paused:true,readyState:2,videoWidth:480,videoHeight:270,
+    currentTime:0,playbackRate:1,play(){this.paused=false;},pause(){this.paused=true;},removeAttribute(){},load(){}};
+  const meter={context:{sampleRate:48000},fftSize:2048,
+    getFloatFrequencyData(values:Float32Array){values.fill(-42);},
+    getByteFrequencyData(values:Uint8Array){values.fill(96);}} as unknown as AnalyserNode;
+  const mocks={window:new EventTarget(),document:{hidden:false,
+    createElement:(tag:string)=>tag==='video'?video:{getContext:()=>context()}},
+    requestAnimationFrame:(cb:FrameRequestCallback)=>{next=cb;return 1;},
+    cancelAnimationFrame:()=>{next=undefined;}};
+  Object.assign(globalThis,mocks);
+  function run(now:number){
+    const callback=next;next=undefined;
+    assert.ok(callback);callback(now);
+  }
+  try{
+    for(const name of scenes){
+      draws=0;
+      const brush=context(true);
+      const canvas=Object.assign(new EventTarget(),{clientWidth:480,clientHeight:420,
+        style:{removeProperty(){}},getContext:()=>brush}) as unknown as HTMLCanvasElement;
+      const engine=animate(canvas,scenes.indexOf(name),()=>live?meter:null,()=>playing,false,()=>assert.fail(name));
+      run(100);
+      assert.equal(draws,1,name);
+      assert.equal(next,undefined,name);
+      assert.equal(video.paused,true,name);
+      playing=true;engine.wake();run(200);
+      if(name==='Cheetah')assert.equal(video.paused,false);
+      playing=false;run(250);
+      run(1250);run(2200);
+      assert.equal(draws,5,name);
+      const finalFrame=draws;
+      run(2250);
+      assert.equal(draws,finalFrame);
+      assert.equal(next,undefined);
+      assert.equal(video.paused,true,name);
+      live=true;engine.wake();run(2600);
+      assert.equal(draws,finalFrame+1);
+      live=false;run(2650);run(4650);
+      assert.equal(next,undefined);
+      engine.resize();run(4700);
+      assert.equal(next,undefined);
+      engine.destroy();
+    }
   }finally{for(const key of Object.keys(mocks))Reflect.deleteProperty(globalThis,key);}
 });
 

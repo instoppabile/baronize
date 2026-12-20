@@ -60,7 +60,7 @@ aside,#keys,#tracks,#status{position:fixed;z-index:5}
 #transport{top:50%;transform:translateY(-50%)}
 #transport button{width:5.6vw;height:5.6vw;border-radius:50%;margin:0 1.5vw;background:rgba(12,13,19,.83);padding:1.35vw;transition:transform .12s}
 #transport #pausePlay{width:7.6vw;height:7.6vw;padding:1.8vw}
-#transport button:focus{background:#d5fb75;transform:scale(1.08)}
+#transport button:focus{outline:none;background:#d5fb75;box-shadow:0 0 0 .26vw #111,0 0 0 .55vw #d5fb75;transform:scale(1.08)}
 #transport svg{display:block;width:100%;height:100%;fill:currentColor;pointer-events:none}
 #timeline{bottom:11vh;font-weight:bold;font-variant-numeric:tabular-nums}
 #timeline>span{width:9vw;text-align:center}
@@ -231,6 +231,7 @@ export const remote = String.raw`
   var tracks=el('tracks'), songs=[], mix, field, queries=[], uppercase=false;
   var controls=el('controls'),toggle=el('pausePlay'),seek=el('seek'),prevTrack=el('skipBack'),nextTrack=el('skipForward');
   var idleTimer,tickTimer,firstPlay=false,preview=null,commitTimer;
+  var waitingForVideo=false,deferredControl=null;
   function clockLabel(time){
     var seconds=Math.floor(time%60);
     return Math.floor(time/60)+':'+(seconds<10?'0':'')+seconds;
@@ -262,10 +263,27 @@ export const remote = String.raw`
     if(fraction!==undefined)commitSeek();
     else commitTimer=setTimeout(commitSeek,260);
   }
-  function conceal(){
+  function hideControls(){
     clearTimeout(idleTimer);clearTimeout(tickTimer);
-    commitSeek();
     controls.hidden=true;
+  }
+  function conceal(){
+    deferredControl=null;
+    hideControls();
+    commitSeek();
+  }
+  function syncWaitingControls(active,playable){
+    // The timeout can replace the spinner with a retry prompt before playback.
+    waitingForVideo=active;
+    if(!active){
+      if(playable&&deferredControl)reveal(deferredControl);
+      return;
+    }
+    if(controls.hidden)return;
+    var selectedControl=document.activeElement;
+    deferredControl=selectedControl===prevTrack||selectedControl===nextTrack||selectedControl===seek?selectedControl:toggle;
+    hideControls();
+    el('watch').focus();
   }
   function refreshControls(){
     if(controls.hidden)return;
@@ -278,6 +296,12 @@ export const remote = String.raw`
   }
   function reveal(target){
     if(!inVideo()||visualsOn||menuOpen()||!tracks.hidden)return;
+    if(waitingForVideo){
+      deferredControl=target||deferredControl||toggle;
+      el('watch').focus();
+      return;
+    }
+    deferredControl=null;
     if(controls.hidden){
       var unlock=document.exitPointerLock||document.webkitExitPointerLock;
       if(locked()&&unlock)try{unlock.call(document);}catch(ignore){}
@@ -432,7 +456,7 @@ export const remote = String.raw`
     preview=null;conceal();waiting(false);transport(false);
     if(mix)cancelMix();
     visualsOn=!!keepVisuals;clearTimeout(advance);clearTimeout(probe);
-    frame=null;ready=pendingPlay=false;viz.state(keepVisuals?3:1);
+    frame=null;ready=pendingPlay=false;viz.state(-1);
     try{if(player&&player.destroy)player.destroy();}catch(e){}
     player=null;el('slot').textContent='';
     if(!keepVisuals){
@@ -616,7 +640,8 @@ export const remote = String.raw`
         else if(k===37||k===39)el(k===37?'scenePrev':'sceneNext').click();
       }else if(back)show(section,1,true);
       else if(controls.hidden){
-        if(k===37)openMenu();
+        if(k===13&&waitingForVideo&&el('waiting').hidden)togglePlayback(true);
+        else if(k===37)openMenu();
         else if(k===39)show(0,1,true);
         else if(k===38)setVisuals(true);
         else reveal();
