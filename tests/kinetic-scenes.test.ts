@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {animate,scenes} from '../lib/visual.ts';
 import {attachCheetah,kineticScenes} from '../lib/kinetic-scenes.ts';
+import {createMusic} from '../lib/music.ts';
 
 test('kinetic scenes render and Phantom Gallop keeps the exact last frame on pause',()=>{
   let next:FrameRequestCallback|undefined;
@@ -83,15 +84,20 @@ test('Cheetah loops muted, fits the canvas and tints the video',()=>{
   Object.assign(globalThis,{document:{createElement:()=>video}});
   const colors:string[]=[];
   const trails:number[][]=[];
+  const mist:number[][]=[];
+  const fog={addColorStop(){}};
+  let origin:number[]=[];
   const dust:number[][]=[];
   let viewport=960;
-  const brush={save(){},restore(){},fillStyle:'',globalCompositeOperation:'',
+  const brush={save(){},restore(){},fillStyle:'' as unknown,globalCompositeOperation:'',
+    createRadialGradient:()=>fog,translate(x:number,y:number){origin=[x,y];},rotate(){},scale(){},
     beginPath(){},fill(){},arc(x:number,y:number){dust.push([x,y]);},
     createLinearGradient(){return {addColorStop(_:number,color:string){
       if(color.startsWith('hsla'))colors.push(color);
     }};},
     drawImage(...args:unknown[]){assert.deepEqual(args,[video,-480,-270,960,540]);},
     fillRect(x:number,y:number,w:number,h:number){
+      if(this.fillStyle===fog){mist.push(origin);return;}
       if(this.globalCompositeOperation==='lighter')trails.push([x,y+h/2,w]);
       else {
         assert.equal(this.globalCompositeOperation,'multiply');
@@ -109,19 +115,24 @@ test('Cheetah loops muted, fits the canvas and tints the video',()=>{
     assert.equal(video.paused,false);
     assert.ok(dust.some(([x,y])=>x>200 && y>70));
     assert.ok(dust.some(([x,y])=>x<-100 && y<50));
+    const initialMist=mist.splice(0);
+    assert.equal(initialMist.length,29);
+    assert.deepEqual(initialMist,dust.filter((_,i)=>i%7===0));
     const initialDust=dust.splice(0);
     assert.equal(initialDust.length,200);
     assert.ok(initialDust.slice(144).every(([x])=>x<-.35*960 && x>-.5*960));
     assert.equal(trails.length,0);
     assert.equal(new Set(colors).size,7);
     scene.draw(ctx,960,600,270,0,1,0,0,.1,true);
-    assert.notEqual(colors[0],colors[7]);
+    assert.notEqual(colors[0],colors[15]);
     assert.ok(video.paused);
     assert.deepEqual(dust.splice(0),initialDust);
+    assert.deepEqual(mist.splice(0),initialMist);
     video.currentTime=.1;
     scene.draw(ctx,960,600,270,0,1,0,0,2,false);
     assert.notDeepEqual(dust,initialDust);
-    assert.notEqual(colors[7],colors[14]);
+    assert.notDeepEqual(mist,initialMist);
+    assert.notEqual(colors[15],colors[30]);
     assert.equal(video.paused,false);
     viewport=1440;
     trails.length=0;
@@ -150,6 +161,7 @@ test('Cheetah eases through reverse and returns to the paused source without see
   };
   Object.assign(globalThis,{document:{createElement:(tag:string)=>tag==='video'?video:frame()}});
   const brush={globalAlpha:1,save(){},restore(){this.globalAlpha=1;},beginPath(){},arc(){},fill(){},fillRect(){},
+    createRadialGradient:()=>({addColorStop(){}}),translate(){},rotate(){},scale(){},
     createLinearGradient:()=>({addColorStop(){}}),
     drawImage(source:{stamp?:number}){
       stamp+=((source.stamp??position)-stamp)*this.globalAlpha;
@@ -180,5 +192,23 @@ test('Cheetah eases through reverse and returns to the paused source without see
     for(let i=1082;i<1260;i++)assert.ok(samples[i]<=samples[i-1]+1e-6);
     for(let i=1261;i<1440;i++)assert.ok(samples[i]>=samples[i-1]-1e-6);
     assert.equal(video.paused,false);
+    const music=createMusic(false)(new Uint8Array(1024),24,.05);
+    let time=25;
+    function section(level:number,drums:boolean){
+      for(let i=0;i<180;i++){
+        music.kick=drums && i%10===0 ? 1 : 0;
+        music.snare=drums && i%20===10 ? 1 : 0;
+        music.hat=drums && i%5===0 ? 1 : 0;
+        const before=video.playbackRate;
+        time+=.05;
+        scene.draw(ctx,960,540,270,0,level,level,level,time,false,music);
+        assert.ok(Math.abs(video.playbackRate-before)<.11);
+      }
+      return video.playbackRate;
+    }
+    const sustained=section(.65,false);
+    const full=section(.65,true);
+    assert.ok(full>2 && full<=2.6 && full>sustained+.5);
+    assert.equal(section(0,false),.1);
   }finally{clip.destroy();Reflect.deleteProperty(globalThis,'document');}
 });

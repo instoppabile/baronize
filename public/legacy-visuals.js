@@ -1829,7 +1829,8 @@ function attachCheetah(c, refresh, fail) {
     video.playsInline = true;
     video.onloadeddata = refresh;
     video.onerror = fail;
-    clips.set(c, { video: video, last: 0, elapsed: 0, rate: 1, fixed: false, clock: 0, beat: cheetahRamp, frames: [], replay: false, disabled: false });
+    clips.set(c, { video: video, last: 0, elapsed: 0, rate: 1, minRate: .1, maxRate: 2.6, kick: 0, snare: 0, hat: 0,
+        clock: 0, beat: cheetahRamp, frames: [], replay: false, disabled: false });
     video.src = '/cheetah.mp4';
     return {
         pause: function () { video.pause(); },
@@ -1893,7 +1894,7 @@ function drawCheetahSpeedLines(c, w, width, height, unit, elapsed, pulse) {
     }
 }
 var cheetah = function (c, w, h, r, t, b, m, a, seconds, still, music) {
-    var _a, _b, _c;
+    var _a, _b, _c, _d, _e, _f;
     var clip = clips.get(c);
     if (!clip)
         return;
@@ -1904,7 +1905,16 @@ var cheetah = function (c, w, h, r, t, b, m, a, seconds, still, music) {
     var frames = clip.frames;
     if (ready && !still) {
         var previous = clip.beat;
-        clip.beat = (previous + dt * max(80, min(150, (_a = music === null || music === void 0 ? void 0 : music.bpm) !== null && _a !== void 0 ? _a : 120)) / 60) % (cheetahForward + cheetahReplay);
+        var tempo = max(60, min(190, (_a = music === null || music === void 0 ? void 0 : music.bpm) !== null && _a !== void 0 ? _a : 120));
+        var beats = dt * tempo / 60;
+        var decay = Math.exp(-beats / 2.5);
+        clip.kick = max(clip.kick * decay, (_b = music === null || music === void 0 ? void 0 : music.kick) !== null && _b !== void 0 ? _b : 0);
+        clip.snare = max(clip.snare * decay, (_c = music === null || music === void 0 ? void 0 : music.snare) !== null && _c !== void 0 ? _c : 0);
+        clip.hat = max(clip.hat * decay, (_d = music === null || music === void 0 ? void 0 : music.hat) !== null && _d !== void 0 ? _d : 0);
+        var groove = min(1, 1.65 * Math.pow(clip.kick * clip.snare * clip.hat, 1 / 3));
+        var fullness = min(1, .24 * (b + m + a) + 1.08 * Math.pow(b * m * a, 1 / 3));
+        var drive = min(1, fullness * (.56 + .64 * groove) * sqrt(tempo / 120));
+        clip.beat = (previous + beats * (clip.replay && music ? 1 + 2 * drive : 1)) % (cheetahForward + cheetahReplay);
         var beat = clip.beat;
         if (beat < previous) {
             clip.replay = false;
@@ -1917,20 +1927,26 @@ var cheetah = function (c, w, h, r, t, b, m, a, seconds, still, music) {
                 delta += video.duration;
             clip.elapsed += max(0, delta);
             clip.last = position;
-            var wave = .5 - .5 * cos(PI * beat / cheetahRamp);
-            var target = .25 + wave * (.88 + .32 * b + .18 * m);
-            clip.rate += (target - clip.rate) * (1 - Math.exp(-dt * 3));
-            if (!clip.fixed && Math.abs(video.playbackRate - clip.rate) > .008) {
+            var target = music ? .1 + 2.5 * drive : .25 + (.5 - .5 * cos(PI * beat / cheetahRamp)) * (.88 + .32 * b + .18 * m);
+            var smoothing = music ? beats / (target > clip.rate ? 1.6 : 2.2) : dt * 3;
+            var change = (target - clip.rate) * (1 - Math.exp(-smoothing));
+            clip.rate += max(-2 * dt, min(2 * dt, change));
+            var rate = max(clip.minRate, min(clip.maxRate, clip.rate < .104 ? .1 : clip.rate));
+            if (Math.abs(video.playbackRate - rate) > .004 || (rate === .1 && video.playbackRate !== rate)) {
                 try {
-                    video.playbackRate = clip.rate;
+                    video.playbackRate = rate;
                 }
-                catch (_d) {
-                    clip.fixed = true;
+                catch (_g) {
+                    if (rate < 1)
+                        clip.minRate = max(.25, video.playbackRate);
+                    else
+                        clip.maxRate = video.playbackRate;
                 }
             }
             if (beat >= cheetahForward - 5 && beat < cheetahForward + 1 && !clip.disabled) {
                 rememberCheetah(clip, min(video.videoWidth, r < 300 ? 480 : 854));
-                if (beat >= cheetahForward && previous < cheetahForward && frames.length >= 6)
+                if (beat >= cheetahForward && previous < cheetahForward && frames.length >= 6 &&
+                    (!music || (clip.rate < .85 && drive < .32)))
                     clip.replay = true;
             }
         }
@@ -1940,7 +1956,7 @@ var cheetah = function (c, w, h, r, t, b, m, a, seconds, still, music) {
             video.pause();
     }
     else if (video.paused && !video.error) {
-        (_b = video.play()) === null || _b === void 0 ? void 0 : _b.catch(function () { });
+        (_e = video.play()) === null || _e === void 0 ? void 0 : _e.catch(function () { });
     }
     if (!ready)
         return;
@@ -1965,7 +1981,7 @@ var cheetah = function (c, w, h, r, t, b, m, a, seconds, still, music) {
     }
     else
         c.drawImage(video, x, y, width, height);
-    var kick = (_c = music === null || music === void 0 ? void 0 : music.kick) !== null && _c !== void 0 ? _c : 0;
+    var kick = (_f = music === null || music === void 0 ? void 0 : music.kick) !== null && _f !== void 0 ? _f : 0;
     var pulse = min(1, .6 * b + .7 * kick);
     var unit = height / 540;
     c.globalCompositeOperation = 'lighter';

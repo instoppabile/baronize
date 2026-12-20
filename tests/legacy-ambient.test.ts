@@ -105,12 +105,8 @@ for(const scenario of ['missing','throw','callback','stalled','black','healthy',
       return;
     }
     assert.ok(painted>0);
-    for(const name of ['EQ','Spectral','Warp','Time Traveler','Cheetah','Silk','Halo','Outrun','Orrery','Cathedral']){
-      assert.equal(playing,name==='Cheetah');
-      if(playing){
-        assert.equal(video.src,'/cheetah.mp4');
-        assert.ok(video.loop&&video.muted);
-      }
+    for(const name of ['EQ','Spectral','Warp','Time Traveler','Silk','Halo','Outrun','Orrery','Cathedral']){
+      assert.equal(playing,false);
       assert.equal(label,name+' - Ambient');
       assert.equal(nodes.visualFailure.hidden,true);
       nodes.sceneNext.onclick();

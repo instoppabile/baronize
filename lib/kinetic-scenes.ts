@@ -794,7 +794,8 @@ const vortex:Effect=(c,w,h,r,t,b,m,a,s,still,music)=>{
 const cheetahRamp=12, cheetahForward=4*cheetahRamp, cheetahReplay=12;
 type CheetahFrame={image:HTMLCanvasElement,time:number};
 type Clip={
-  video:HTMLVideoElement,last:number,elapsed:number,rate:number,fixed:boolean,
+  video:HTMLVideoElement,last:number,elapsed:number,rate:number,minRate:number,maxRate:number,
+  kick:number,snare:number,hat:number,
   clock:number,beat:number,frames:CheetahFrame[],replay:boolean,disabled:boolean
 };
 // The source is 24 fps. Retain only the approach to a turn, never the entire movie.
@@ -827,7 +828,8 @@ export function attachCheetah(c:Brush,refresh:()=>void,fail:()=>void){
   video.playsInline=true;
   video.onloadeddata=refresh;
   video.onerror=fail;
-  clips.set(c,{video,last:0,elapsed:0,rate:1,fixed:false,clock:0,beat:cheetahRamp,frames:[],replay:false,disabled:false});
+  clips.set(c,{video,last:0,elapsed:0,rate:1,minRate:.1,maxRate:2.6,kick:0,snare:0,hat:0,
+    clock:0,beat:cheetahRamp,frames:[],replay:false,disabled:false});
   video.src='/cheetah.mp4';
   return {
     pause(){video.pause();},
@@ -903,7 +905,18 @@ const cheetah:Effect=(c,w,h,r,t,b,m,a,seconds,still,music)=>{
   const {frames}=clip;
   if(ready && !still){
     const previous=clip.beat;
-    clip.beat=(previous+dt*max(80,min(150,music?.bpm??120))/60)%(cheetahForward+cheetahReplay);
+    const tempo=max(60,min(190,music?.bpm??120));
+    const beats=dt*tempo/60;
+    // Hold each drum across beats so alternating hits count as a complete groove.
+    const decay=Math.exp(-beats/2.5);
+    clip.kick=max(clip.kick*decay,music?.kick??0);
+    clip.snare=max(clip.snare*decay,music?.snare??0);
+    clip.hat=max(clip.hat*decay,music?.hat??0);
+    const groove=min(1,1.65*Math.pow(clip.kick*clip.snare*clip.hat,1/3));
+    const fullness=min(1,.24*(b+m+a)+1.08*Math.pow(b*m*a,1/3));
+    const drive=min(1,fullness*(.56+.64*groove)*sqrt(tempo/120));
+    // Finish a rewind sooner if the full arrangement returns.
+    clip.beat=(previous+beats*(clip.replay && music ? 1+2*drive : 1))%(cheetahForward+cheetahReplay);
     const beat=clip.beat;
     if(beat<previous){
       clip.replay=false;
@@ -915,16 +928,22 @@ const cheetah:Effect=(c,w,h,r,t,b,m,a,seconds,still,music)=>{
       if(delta<0 && Number.isFinite(video.duration))delta+=video.duration;
       clip.elapsed+=max(0,delta);
       clip.last=position;
-      // Long cosine ramps plus a time-based filter keep percussion from jerking the video.
-      const wave=.5-.5*cos(PI*beat/cheetahRamp);
-      const target=.25+wave*(.88+.32*b+.18*m);
-      clip.rate+=(target-clip.rate)*(1-Math.exp(-dt*3));
-      if(!clip.fixed && Math.abs(video.playbackRate-clip.rate)>.008){
-        try{video.playbackRate=clip.rate;}catch{clip.fixed=true;}
+      const target=music ? .1+2.5*drive : .25+(.5-.5*cos(PI*beat/cheetahRamp))*(.88+.32*b+.18*m);
+      const smoothing=music ? beats/(target>clip.rate?1.6:2.2) : dt*3;
+      const change=(target-clip.rate)*(1-Math.exp(-smoothing));
+      clip.rate+=max(-2*dt,min(2*dt,change));
+      const rate=max(clip.minRate,min(clip.maxRate,clip.rate<.104 ? .1 : clip.rate));
+      if(Math.abs(video.playbackRate-rate)>.004 || (rate===.1 && video.playbackRate!==rate)){
+        try{video.playbackRate=rate;}catch{
+          // A rejected slow rate must not disable later accelerations.
+          if(rate<1)clip.minRate=max(.25,video.playbackRate);
+          else clip.maxRate=video.playbackRate;
+        }
       }
       if(beat>=cheetahForward-5 && beat<cheetahForward+1 && !clip.disabled){
         rememberCheetah(clip,min(video.videoWidth,r<300?480:854));
-        if(beat>=cheetahForward && previous<cheetahForward && frames.length>=6)clip.replay=true;
+        if(beat>=cheetahForward && previous<cheetahForward && frames.length>=6 &&
+          (!music || (clip.rate<.85 && drive<.32)))clip.replay=true;
       }
     }
   }
