@@ -320,3 +320,24 @@ html:has(.search-lightbox[open]) { overflow: hidden; }
 }
 .result-info small { display: block; margin-top: 6px; font-size: 13px; color: #b6bbc3; }
 .result-card .copy-link-button { position: absolute; bottom: 12px; right: 10px; }
+.results-body[aria-busy=true] { overflow: hidden; }
+.result-skeleton {
+  overflow: hidden;
+  border: 1px solid #35383d;
+  border-radius: 12px;
+  background: #1c1e21;
+}
+.result-skeleton .result-preview { background: #303338; }
+.result-skeleton .result-info { display: block; }
+.result-skeleton .result-info::before, .result-skeleton .result-info::after {
+  content: "";
+  display: block;
+  height: 15px;
+  border-radius: 6px;
+  background: #393c41;
+}
+.result-skeleton .result-info::after { width: 58%; height: 12px; margin-top: 12px; }
+@media (prefers-reduced-motion: no-preference) {
+  .result-skeleton { animation: result-pulse 1s ease-in-out infinite alternate; }
+}
+@keyframes result-pulse { to { opacity: .58; } }

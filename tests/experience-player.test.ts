@@ -233,3 +233,73 @@ test('Visuals requests native fullscreen and stays expanded if the browser denie
   assert.ok(render().main['data-screen']);
   assert.equal(render()['./Visualizer'].open, true);
 });
+
+test('cinema collapses after seven idle seconds and the bottom edge restores the controls', () => {
+  const listeners = new Map<string, () => void>();
+  const timers = new Map<number, () => void>();
+  const cleanups: (() => void)[] = [];
+  const state: unknown[] = [];
+  let slot = 0, mounted = false, serial = 0;
+  const hooks = {
+    useState(initial: unknown) {
+      const key = slot++;
+      if (!mounted) state[key] = typeof initial === 'function' ? initial() : initial;
+      return [state[key], (value: unknown) => { state[key] = value; }];
+    },
+    useRef(current: unknown) { return state[slot++] ??= {current}; },
+    useEffect(effect: () => void | (() => void)) {
+      if (mounted) return;
+      const cleanup = effect();
+      if (cleanup) cleanups.push(cleanup);
+    },
+  };
+  type ElementProps = {className?: string; 'data-idle'?: boolean; 'aria-label'?: string};
+  const elements = new Map<string, ElementProps>();
+  function jsx(type: string, props: ElementProps) {
+    elements.set(props.className || type, props);
+  }
+  const modules: Record<string, unknown> = {
+    react: hooks, 'react/jsx-runtime': {jsx, jsxs: jsx}, './LocaleProvider': language,
+    '../lib/rhythm.ts': {createRhythm: () => ({})},
+    '../lib/visual.ts': {scenes: ['Spectrum']},
+  };
+  const exports = {default: (_props: object) => {}};
+  runInNewContext(compile('Visualizer.tsx'), {
+    exports, require: (id: string) => modules[id],
+    document: {
+      addEventListener(name: string, handler: () => void) { listeners.set(name, handler); },
+      removeEventListener(name: string) { listeners.delete(name); },
+    },
+    setTimeout(callback: () => void, delay: number) {
+      assert.equal(delay, 7000);
+      timers.set(++serial, callback);
+      return serial;
+    },
+    clearTimeout(id: number) { timers.delete(id); },
+  });
+  function render() {
+    slot = 0;
+    elements.clear();
+    exports.default({mode: true, video: true, hasVideo: true, open: false});
+    mounted = true;
+    return Object.fromEntries(elements);
+  }
+  assert.equal(render().vision['data-idle'], false);
+  listeners.get('pointermove')!();
+  assert.equal(timers.has(1), false);
+  for (const event of ['pointermove', 'pointerdown', 'keydown', 'focusin', 'click']) {
+    assert.equal(timers.size, 1);
+    timers.get(serial)!();
+    const collapsed = render();
+    assert.equal(collapsed.vision['data-idle'], true);
+    assert.equal(collapsed['cinema-reveal']['aria-label'], 'Mostra comandi video');
+    listeners.get(event)!();
+    const visible = render();
+    assert.equal(visible.vision['data-idle'], false);
+    assert.equal(visible['cinema-reveal'], undefined);
+    assert.ok(visible['track-controls']);
+  }
+  cleanups.forEach(cleanup => cleanup());
+  assert.equal(timers.size, 0);
+  assert.equal(listeners.size, 0);
+});

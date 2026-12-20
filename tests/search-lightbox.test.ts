@@ -21,7 +21,7 @@ function searchPage(fetch: (url: string, init: RequestInit) => Promise<Response>
   };
   type Props = {
     id?: string; className?: string; role?: string; children?: unknown;
-    src?: string; value?: string; 'aria-pressed'?: boolean;
+    src?: string; value?: string; 'aria-pressed'?: boolean; 'aria-hidden'?: string; 'aria-busy'?: boolean;
     ref?: {current: object};
     onSubmit(event: {preventDefault(): void}): Promise<void>;
     onChange(event: {target: {value: string}}): void;
@@ -72,9 +72,19 @@ test('search opens a modal with a preview and independent copy and playback cont
   assert.equal(page.dialog.open, false);
   const pending = page.submit();
   assert.equal(page.dialog.open, true);
-  assert.equal(page.render().status.children, 'Ricerca…');
+  const loading = page.render();
+  assert.equal(loading.status.children, 'Ricerca…');
+  assert.equal(loading['results-body']['aria-busy'], true);
+  assert.equal(loading['results-grid']['aria-hidden'], 'true');
+  const placeholders = loading['results-grid'].children;
+  assert.ok(Array.isArray(placeholders));
+  assert.equal(placeholders.length, 8);
+  assert.ok(placeholders.every(item => item.className === 'result-skeleton'));
+  assert.equal(loading['result-play'], undefined);
   await pending;
   const view = page.render();
+  assert.equal(view['results-body']['aria-busy'], false);
+  assert.equal(view['result-skeleton'], undefined);
   assert.equal(view.img.src, 'https://i.ytimg.com/vi/abc12345678/hqdefault.jpg');
   assert.equal(view.strong.children, video.title);
   assert.equal(view.small.children, video.channel);
@@ -122,4 +132,5 @@ test('empty results and errors stay in the lightbox and can be dismissed', async
   assert.equal(failure.dialog.open, true);
   assert.equal(failure.render().error.children, 'Riprova');
   assert.equal(failure.render()['results-grid'], undefined);
+  assert.equal(failure.render()['result-skeleton'], undefined);
 });

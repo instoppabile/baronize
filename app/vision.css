@@ -108,12 +108,7 @@ main:not([data-screen]) .player-surface :is(.radio-embed, .video-empty) {
 main:not([data-screen])[data-video=false] .player-surface .radio-embed {
   visibility: hidden;
 }
-main:not([data-screen])[data-video=true] .player-surface .up-next {
-  grid-area: 1 / 1;
-  place-self: end;
-  position: relative;
-}
-main:not([data-screen])[data-video=false] .player-surface .up-next{
+main:not([data-screen]) .player-surface .up-next{
   position:static;max-width:100%;margin:12px 12px 0;
 }
 .player-surface .radio-embed iframe{display:block}
@@ -150,6 +145,46 @@ main:not([data-screen]) .player-surface .vision canvas{position:absolute;inset:0
 .vision button.primary,.view-switch button[aria-pressed=true] {background:var(--lime,#d5fb75);color:#101408}
 .vision-head {justify-content:flex-end}
 .vision-bottom .track-controls {grid-column:3;pointer-events:auto}
+
+/* In cinema the controls occupy their own row below the iframe. */
+main[data-screen][data-video=true] .vision {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: "title transport views";
+  align-items: center;
+  gap: 6px 12px;
+  padding: 6px max(12px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: #101114;
+}
+main[data-screen][data-video=true] .vision-head { position: static; grid-area: views; }
+main[data-screen][data-video=true] .vision-bottom { position: static; display: contents; }
+main[data-screen][data-video=true] .track-title { grid-area: title; }
+main[data-screen][data-video=true] .track-controls { grid-area: transport; }
+main[data-screen][data-video=true] .vision[data-idle=true] { display: block; padding: 0; }
+main[data-screen][data-video=true] .vision[data-idle=true] :is(.vision-head,.vision-bottom) { display: none; }
+.vision button.cinema-reveal {
+  width: 100%;
+  height: calc(16px + env(safe-area-inset-bottom));
+  padding: 0 0 env(safe-area-inset-bottom);
+  border-radius: 0;
+}
+.cinema-reveal::before {
+  content: "";
+  width: 56px;
+  height: 4px;
+  border-radius: 4px;
+  background: #9da2ac;
+}
+@media (pointer: coarse) {
+  .vision button.cinema-reveal { height: calc(24px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 480px) {
+  main[data-screen][data-video=true] .vision {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "title views" "transport transport";
+  }
+  main[data-screen][data-video=true] .track-controls { justify-self: center; }
+}
 @media(max-width:800px){
   .vision-bottom {grid-template-columns:minmax(0,1fr);justify-items:center;gap:5px}
   .vision-bottom .vision-dock {grid-column:1}

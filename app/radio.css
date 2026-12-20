@@ -51,19 +51,30 @@
 
 /* Keep the same iframe mounted while the viewing surface changes. */
 main[data-screen] {visibility:hidden}
-main[data-screen] .vision,
-main[data-screen] .radio-embed {
+main[data-screen][data-video=false] .vision,
+main[data-screen][data-video=true] .player-surface {
   position:fixed;inset:0;width:100%;height:100vh;height:100dvh;
   max-width:none;max-height:none;min-height:0;border:0;border-radius:0;
   visibility:visible;z-index:9998;background:#000
 }
-main[data-screen] .vision {z-index:9999}
 main[data-screen][data-video=false] .radio-embed {visibility:hidden}
-main[data-screen][data-video=true] .vision {background:transparent;pointer-events:none}
 main[data-screen] .radio-embed iframe {display:block}
-main[data-screen] .vision-head {pointer-events:auto}
-main[data-screen] .vision[data-idle=true] {pointer-events:auto;cursor:none}
+main[data-screen][data-video=false] .vision[data-idle=true] {cursor:none}
 .vision[data-idle=true] :is(.vision-head,.vision-bottom) {visibility:hidden;pointer-events:none}
+
+/* YouTube owns the entire first row, including its native controls. */
+main[data-screen][data-video=true] .player-surface {
+  grid-template-rows: minmax(0, 1fr) auto auto;
+}
+main[data-screen][data-video=true] .radio-embed {
+  grid-area: 1 / 1;
+  min-height: 0;
+  height: 100%;
+  aspect-ratio: auto;
+  overflow: hidden;
+}
+main[data-screen][data-video=true] .radio-toolbar { display: none; }
+main[data-screen][data-video=true] .visualizer-body { grid-area: 3 / 1; }
 
 .radio-stage {position:relative}
 .up-next {
@@ -75,4 +86,21 @@ main[data-screen] .vision[data-idle=true] {pointer-events:auto;cursor:none}
 }
 .up-next strong {display:block;color:#d5fb75;font-size:.75em;text-transform:uppercase;letter-spacing:.1em;margin-bottom:.3em}
 .up-next span {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
-main[data-screen] .up-next {position:fixed;visibility:visible;z-index:10000;right:2vw;bottom:3vh;font-size:clamp(14px,1.1vw,24px)}
+main[data-screen][data-video=false] .up-next {position:fixed;visibility:visible;z-index:10000;right:2vw;bottom:3vh;font-size:clamp(14px,1.1vw,24px)}
+main[data-screen][data-video=true] .up-next {
+  position: static;
+  grid-area: 2 / 1;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  max-width: 100%;
+  padding: 5px 12px;
+  border: 0;
+  box-shadow: none;
+}
+main[data-screen][data-video=true] .up-next strong { flex: none; margin: 0; }
+main[data-screen][data-video=true] .up-next span {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

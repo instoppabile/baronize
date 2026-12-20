@@ -22,13 +22,20 @@ const openingColors:Record<string,string>={
   'Phantom Gallop':tone(174), 'Moiré':tone(196), Vortex:tone(28)
 };
 const labelInk=(color:string)=>color==='#1760ff'||color==='#912aff'?'#fff':'#050812';
+const showControls = {
+  it: 'Mostra comandi video',
+  en: 'Show video controls',
+  de: 'Videosteuerung anzeigen',
+  fr: 'Afficher les commandes vidéo',
+  es: 'Mostrar controles de vídeo',
+};
 
 
 export default function Visualizer({open,capture,status,playing,mode,video,hasVideo,switchView,track,fullscreen}:{
   mode:boolean; video:boolean; hasVideo:boolean; track:Track|null;
   switchView:(video:boolean)=>void; fullscreen:()=>void; open:boolean; capture:RefObject<AudioCapture|null>; status:AudioStatus; playing:boolean;
 }) {
-  const { t } = useLanguage();
+  const { locale, t } = useLanguage();
 
   const player=track?.player;
   const [rhythm]=useState(createRhythm);
@@ -52,6 +59,7 @@ export default function Visualizer({open,capture,status,playing,mode,video,hasVi
   const light=colors[scenes[scene]];
   const [paused,setPaused]=useState(false);
   const [idle,setIdle]=useState(false);
+  const videoButton=useRef<HTMLButtonElement>(null);
   useEffect(()=>{
     // Measured silence must not restart the synthetic beat while capture is active.
     live.current=status==='running';
@@ -79,16 +87,16 @@ export default function Visualizer({open,capture,status,playing,mode,video,hasVi
     const wake=()=>{
       clearTimeout(timer);
       setIdle(false);
-      timer=setTimeout(()=>setIdle(true),10000);
+      timer=setTimeout(()=>setIdle(true),video ? 7000 : 10000);
     };
-    const events=['pointermove','pointerdown','keydown','focusin'];
+    const events=['pointermove','pointerdown','keydown','focusin','click'];
     events.forEach(name=>document.addEventListener(name,wake,true));
     wake();
     return ()=>{
       clearTimeout(timer);
       events.forEach(name=>document.removeEventListener(name,wake,true));
     };
-  },[mode]);
+  },[mode,video]);
   function seek(delta:number){
     if(player) player.seekTo(Math.max(0,player.getCurrentTime()+delta),true);
   }
@@ -107,6 +115,9 @@ export default function Visualizer({open,capture,status,playing,mode,video,hasVi
   const title=<strong className="track-title" title={track?.title}>{track?.title}</strong>;
   const label=paused?t("Visual in pausa", "Visuals paused"):status==='running'?'Audio live':smart?'Smart Ambient':'Ambient';
   return <div data-idle={!!mode && idle} className="vision" style={{'--light':light} as CSSProperties} role="region" aria-label={t("Visualizzatore musicale", "Music visualizer")}>
+    {mode && video && idle && <button type="button" className="cinema-reveal"
+      aria-label={showControls[locale]} title={showControls[locale]}
+      onFocus={() => requestAnimationFrame(() => videoButton.current?.focus({preventScroll:true}))}/>}
     {open && <canvas key={scene} ref={canvas} aria-hidden="true"/>}
     {open && !video && failed && <button type="button" className="visual-failure"
       onClick={()=>setScene(i=>(i+1)%scenes.length)}>
@@ -118,7 +129,7 @@ export default function Visualizer({open,capture,status,playing,mode,video,hasVi
         <button type="button" className="tap-tempo" title={t('Batti quattro volte a tempo','Tap four times to the beat')}
           onClick={()=>setFeedback(rhythm.tap(player,Date.now()))}>{feedback||'Tap ×4'}</button>}
       {mode && hasVideo && <div className="view-switch">
-        <button type="button" aria-pressed={video} onClick={()=>switchView(true)}>Video</button>
+        <button type="button" ref={videoButton} aria-pressed={video} onClick={()=>switchView(true)}>Video</button>
         <button type="button" aria-pressed={!video} onClick={()=>switchView(false)}>Visuals</button>
       </div>}
       {!video && control(paused?t('Riprendi visual','Resume visuals'):t('Pausa visual','Pause visuals'),paused?'M7 4L20 12 7 20Z':'M8 5V19 M16 5V19',()=>setPaused(!paused))}

@@ -76,7 +76,7 @@ export default function YouTubeSearch({ onSelect, selectedVideoId }: { onSelect:
         </details>
       </form>
     </section>
-    <dialog className="search-lightbox" ref={dialog} aria-labelledby={titleId} data-count={results.length}
+    <dialog className="search-lightbox" ref={dialog} aria-labelledby={titleId} data-count={busy ? undefined : results.length}
       onClick={event => {
         if (event.target === event.currentTarget) event.currentTarget.close();
       }}
@@ -89,7 +89,10 @@ export default function YouTubeSearch({ onSelect, selectedVideoId }: { onSelect:
       <div className="search-lightbox-panel">
         <div className="results-heading">
           <div>
-            <h2 id={titleId} aria-live="polite">{labels.title} {results.length > 0 && <span>({results.length})</span>}</h2>
+            <h2 id={titleId} aria-live="polite">
+              {busy ? <span role="status">{t('Ricerca…', 'Searching…')}</span> : labels.title}
+              {results.length > 0 && <span> ({results.length})</span>}
+            </h2>
             <p title={submitted}>{submitted}</p>
           </div>
           <button type="button" className="results-close" aria-label={labels.close} onClick={() => dialog.current?.close()}>
@@ -97,7 +100,14 @@ export default function YouTubeSearch({ onSelect, selectedVideoId }: { onSelect:
           </button>
         </div>
         <div className="results-body" aria-busy={busy}>
-          {busy && <p role="status">{t('Ricerca…', 'Searching…')}</p>}
+          {busy && <ul className="results-grid" aria-hidden="true">
+            {Array.from({ length: 8 }, (_, index) =>
+              <li className="result-skeleton" key={index}>
+                <span className="result-preview"/>
+                <span className="result-info"/>
+              </li>
+            )}
+          </ul>}
           {error && <p role="alert" className="error">{error}</p>}
           {!busy && !error && !results.length && <p role="status">{t('Nessun video riproducibile trovato.', 'No playable videos found.')}</p>}
           {results.length > 0 && <ul className="results-grid" aria-labelledby={titleId}>
