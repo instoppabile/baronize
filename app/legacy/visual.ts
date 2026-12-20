@@ -84,6 +84,7 @@ function createVisual(){
     var a=prism[k%7],b=prism[(k+1)%7];
     return ink(a+((b-a+540)%360-180)*u*u*(3-2*u));
   }
+  var warpTempo=120,warpBeat=0,warpFlow=.5;
   function warp(){
     // Cache the unit circle and its sixth harmonic for all tunnel layers.
     if(!rim.length)for(var i=0;i<48;i++){
@@ -91,7 +92,7 @@ function createVisual(){
       rim.push([cos(a),sin(a),cos(6*a),sin(6*a)]);
     }
     ctx.save();ctx.translate(384,216);
-    var color=colorTime*.1,low=level(.08),mid=level(.45),high=level(.85);
+    var color=colorTime*.1,low=.27,mid=.32,high=.3;
     var left=warpColor(color),right=warpColor(color+2);
     var gradient=ctx.createLinearGradient(-276,0,276,0);
     gradient.addColorStop(0,left);gradient.addColorStop(.5,warpColor(color+1));gradient.addColorStop(1,right);
@@ -101,8 +102,10 @@ function createVisual(){
       ctx.fillRect(star[0]*d,star[1]*d,size,size);
     }
     ctx.strokeStyle=gradient;
-    for(var j=0;j<36;j++){
-      var z=(j/36+t*.16)%1,r=608*(.055+(.95+.12*mid)*z*z);
+    for(var j=0;j<48;j++){
+      var mix=j%4===0 ? 1 : j%2===0 ? Math.min(1,warpFlow*2) : Math.max(0,warpFlow*2-1);
+      if(mix<.001)continue;
+      var z=(j/48+t*.16)%1,r=608*(.055+(.95+.12*mid)*z*z);
       var x=92*(1-z)*sin(z*5+t),y=56*(1-z)*cos(z*4+t);
       var c=cos(z*2-t*.4),s=sin(z*2-t*.4),u=.115*cos(t+z*6),v=.115*sin(t+z*6);
       ctx.beginPath();
@@ -110,14 +113,18 @@ function createVisual(){
         var q=rim[i],rad=r*(1+low*.14+q[2]*u-q[3]*v);
         ctx.lineTo(x+rad*(q[0]*c-q[1]*s),y+rad*(q[1]*c+q[0]*s));
       }
-      ctx.closePath();ctx.globalAlpha=.8*Math.min(1,z*10,(1-z)*6);
+      ctx.closePath();ctx.globalAlpha=.8*Math.min(1,z*10,(1-z)*6)*mix*mix*(3-2*mix);
       ctx.lineWidth=1+2*z*z;ctx.stroke();
       if(j%4===0){ctx.globalAlpha*=.16;ctx.lineWidth=6+high*8;ctx.stroke();}
     }
     ctx.restore();
   }
-  function space(dt){
-    var speed=.55+.45*sin(t*.27+sin(t*.22));
+  var spaceBeat=0;
+  function space(dt,pulse){
+    var rate=(pulse&&pulse.bpm||120)/60;
+    var error=pulse&&pulse.running ? pulse.beat-spaceBeat-dt*rate : 0;
+    spaceBeat+=dt*(rate+Math.max(-.38,Math.min(.38,(error-Math.round(error))*3)));
+    var speed=.55-.45*cos(Math.PI*Math.max(0,spaceBeat-1)/48);
     distance+=dt*(.075+.31*speed);
     ctx.save();ctx.translate(384+sin(t*.36)*51,216+cos(t*.42)*28);
     ctx.globalCompositeOperation='lighter';
@@ -201,14 +208,19 @@ function createVisual(){
     // Keep hue changes smooth through beat accents and ambient speed ramps.
     colorTime+=dt;
     motion+=((paused ? .18 : 1)-motion)*(1-Math.exp(-dt*5));
-    if(pulse)dt*=pulse.running ? .65+1.6*Math.exp(-6*((pulse.beat%1+1)%1)):1;
+    if(mode===2){
+      warpTempo+=((pulse&&pulse.bpm||120)-warpTempo)*(1-Math.exp(-dt*.9));
+      warpBeat+=dt*motion*warpTempo/60;
+      warpFlow=.5+.5*sin(tau*warpBeat/64);
+      dt*=warpTempo/120*(.42+1.35*warpFlow);
+    }else if(mode!==3&&pulse)dt*=pulse.running ? .65+1.6*Math.exp(-6*((pulse.beat%1+1)%1)):1;
     // Time Traveler already ramps its own speed. Preserve the two meters.
-    if(mode===2||mode>=4){
-      var amount=(mode===2) ? .42 : (mode===7||mode===8) ? .32 : .18;
+    if(mode>=4){
+      var amount=(mode===7||mode===8) ? .32 : .18;
       dt*=1+amount*sin(colorTime*.38+sin(colorTime*.19));
     }
     t+=dt*motion;ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
-    if(mode===0)eq(dt);else if(mode===1)spectral();else if(mode===2)warp();else if(mode===3)space(dt*motion);
+    if(mode===0)eq(dt);else if(mode===1)spectral();else if(mode===2)warp();else if(mode===3)space(dt*motion,pulse);
     else{
       ctx.save();ctx.translate(384,216);
       if(mode!==6){ctx.fillStyle=glow;ctx.fillRect(-95,-95,190,190);}
@@ -309,7 +321,7 @@ function createVisual(){
     }
     var instance=shared.animate(canvas,mode,function(){return null;},function(){return !paused;},false,broken,true,function(){
       frames++;return sample();
-    },undefined,profile==='limited');
+    },undefined,profile==='limited',function(){return player;});
     if(id!==generation){
       if(instance)try{instance.destroy();}catch(ignore){}
       return;

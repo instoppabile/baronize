@@ -122,7 +122,12 @@ test('Cheetah loops muted, fits the canvas and tints the video',()=>{
     assert.equal(initialDust.length,200);
     assert.ok(initialDust.slice(144).every(([x])=>x<-.35*960 && x>-.5*960));
     assert.equal(trails.length,0);
-    assert.equal(new Set(colors).size,7);
+    assert.equal(new Set(colors).size,15);
+    function span(){
+      const hue=(i:number)=>Number(colors[i].slice(5).split(',')[0]);
+      return (hue(14)-hue(0)+360)%360;
+    }
+    assert.ok(Math.abs(span()-300)<.01);
     scene.draw(ctx,960,600,270,0,1,0,0,.1,true);
     assert.notEqual(colors[0],colors[15]);
     assert.ok(video.paused);
@@ -143,6 +148,11 @@ test('Cheetah loops muted, fits the canvas and tints the video',()=>{
       assert.ok(dust.slice(144).every(([x])=>x<-.35*960 && x>-.5*960));
     }
     assert.equal(trails.length,0);
+    for(const seconds of [48,96]){
+      colors.length=0;
+      scene.draw(ctx,viewport,540,270,0,0,0,0,seconds,true);
+      assert.ok(Math.abs(span()-(seconds===48?90:300))<.01);
+    }
   }finally{
     clip.destroy();
     Reflect.deleteProperty(globalThis,'document');
@@ -171,44 +181,39 @@ test('Cheetah eases through reverse and returns to the paused source without see
   const scene=kineticScenes.find(e=>e.name==='Cheetah')!;
   const samples:number[]=[];
   try{
-    for(let i=0;i<1500;i++){
+    const music=createMusic(false)(new Uint8Array(1024),24,.05);
+    function tick(i:number,level:number){
+      music.beats=i/30;
+      music.kick=i%30===0 ? 1 : 0;
+      music.snare=i%60===30 ? 1 : 0;
+      music.hat=i%15===0 ? 1 : 0;
       const rate=video.playbackRate;
       if(!video.paused)position+=rate/60;
-      scene.draw(ctx,960,540,270,0,.7,.5,0,i/60,false);
+      scene.draw(ctx,960,540,270,0,level,level,level,i/60,false,music);
       assert.ok(Math.abs(video.playbackRate-rate)<.04);
       slow=Math.min(slow,rate);fast=Math.max(fast,rate);
+      samples.push(stamp);
+    }
+    for(let i=0;i<=168*30;i++){
+      tick(i,.75);
       if(i===1170){
         const frozen=stamp;
-        scene.draw(ctx,960,540,270,0,.7,.5,0,i/60,true);
+        scene.draw(ctx,960,540,270,0,.7,.5,0,i/60,true,music);
         assert.equal(stamp,frozen);
         assert.ok(video.paused);
       }
-      samples.push(stamp);
     }
-    assert.ok(slow<.35 && fast>1.3);
-    assert.ok(allocated>=6 && allocated<=32);
-    assert.ok(samples[1080]-samples[1260]>.6);
-    assert.ok(Math.abs(samples[1080]-samples[1440])<.06);
-    for(let i=1082;i<1260;i++)assert.ok(samples[i]<=samples[i-1]+1e-6);
-    for(let i=1261;i<1440;i++)assert.ok(samples[i]>=samples[i-1]-1e-6);
+    assert.ok(allocated>=6 && allocated<=100);
+    for(const [start,length] of [[32,8],[80,4],[120,16]]){
+      const first=start*30,mid=first+length*30,end=mid+length*30;
+      assert.ok(samples[first]-samples[mid]>1);
+      assert.ok(Math.abs(samples[first]-samples[end])<.06);
+      for(let i=first+1;i<=mid;i++)assert.ok(samples[i]<=samples[i-1]+1e-6);
+      for(let i=mid+1;i<=end;i++)assert.ok(samples[i]>=samples[i-1]-1e-6);
+    }
     assert.equal(video.paused,false);
-    const music=createMusic(false)(new Uint8Array(1024),24,.05);
-    let time=25;
-    function section(level:number,drums:boolean){
-      for(let i=0;i<180;i++){
-        music.kick=drums && i%10===0 ? 1 : 0;
-        music.snare=drums && i%20===10 ? 1 : 0;
-        music.hat=drums && i%5===0 ? 1 : 0;
-        const before=video.playbackRate;
-        time+=.05;
-        scene.draw(ctx,960,540,270,0,level,level,level,time,false,music);
-        assert.ok(Math.abs(video.playbackRate-before)<.11);
-      }
-      return video.playbackRate;
-    }
-    const sustained=section(.65,false);
-    const full=section(.65,true);
-    assert.ok(full>2 && full<=2.6 && full>sustained+.5);
-    assert.equal(section(0,false),.1);
+    assert.ok(fast>2 && fast<=2.6);
+    for(let i=168*30+1;i<=183*30;i++)tick(i,0);
+    assert.equal(video.playbackRate,.1);
   }finally{clip.destroy();Reflect.deleteProperty(globalThis,'document');}
 });

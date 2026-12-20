@@ -68,15 +68,22 @@ const palettes = [
 
 // Phase-shifted sweeps keep the glass, electrode and sparks in the same gamut.
 // Return hex so the TV canvas can reuse translucent() for gradient stops.
-function teslaPalette(seconds:number){
-  function tone(phase:number,lightness:number){
-    const hue=274+56*cos(turnTesla+phase);
-    const amplitude=.94*Math.min(lightness,1-lightness);
+function hueHex(hue:number,lightness:number,saturation=.94){
+    const amplitude=saturation*Math.min(lightness,1-lightness);
     function channel(offset:number){
       const k=(offset+hue/30)%12;
       return Math.round(255*(lightness-amplitude*Math.max(-1,Math.min(k-3,9-k,1))));
     }
     return '#'+(0x1000000+channel(0)*65536+channel(8)*256+channel(4)).toString(16).slice(1);
+}
+function tesseractPalette(seconds:number){
+  const shift=seconds*6%360;
+  return [hueHex(81+shift,.67,1),hueHex(150+shift,.506,.595),hueHex(174+shift,.694,1),
+    hueHex(73+shift,.904,1),hueHex(255+shift,.73,1)];
+}
+function teslaPalette(seconds:number){
+  function tone(phase:number,lightness:number){
+    return hueHex(274+56*cos(turnTesla+phase),lightness);
   }
   const turnTesla=tau*seconds/72;
   return [
@@ -88,7 +95,9 @@ function teslaPalette(seconds:number){
 }
 
 export function animate(canvas: HTMLCanvasElement, index: number, signal: () => AnalyserNode | null,
-  playing: () => boolean, initialPause: boolean, onFailure: () => void = ()=>{}, tv=false, rhythm?:()=>import('./rhythm.ts').RhythmSample, onInitialColor?:(color:string)=>void, limited=false) {
+  playing: () => boolean, initialPause: boolean, onFailure: () => void = ()=>{}, tv=false, rhythm?:()=>import('./rhythm.ts').RhythmSample, onInitialColor?:(color:string)=>void, limited=false,
+  volumeSource?:()=>{getVolume?():number,isMuted?():boolean}|undefined|null) {
+  let volumeScale=1;
   let paused=initialPause;
   let hueTime=0;
   const ctx = canvas.getContext('2d')!;
@@ -101,6 +110,7 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
   const extra=extraScenes[renderer-originals.length];
   const clip=extra?.name==='Cheetah'?attachCheetah(ctx,refresh,fail):null;
   const warpPalette=scene===2 ? createWarpPalette(onInitialColor) : null;
+  let warpTempo=120,warpFlow=.5,warpEnergy=0;
   const levels=new Float32Array(1024), peaks=new Float32Array(1024);
   const fft=new Float32Array(1024);
   let top=0,bottom=0;
@@ -111,6 +121,9 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
   const haloLight=scene===0 ? createHaloLight(onInitialColor) : null;
   const silkTint=scene===1 ? createSilkTint() : null;
   const school=scene===5 ? createSchool() : null;
+  const eclipse=scene===3 ? createEclipsePath() : null;
+  const flight=scene===9 ? {beats:0,tempo:120,bass:0,mid:0,high:0,cells:new Float32Array(13)} : null;
+  let swimSpeed=.42, bellPulse=0;
   const nebula=scene===8 ? createNebula(tv?min(960,canvas.clientWidth):canvas.clientWidth,()=>density[quality]) : null;
   const travel=scene===7 ? createTraveller(()=>density[quality],onInitialColor) : null;
   const reduced = typeof matchMedia==='undefined' ? null : matchMedia('(prefers-reduced-motion: reduce)');
@@ -148,7 +161,7 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
     const sync=meter ? null : rhythm?.();
     // Buffering affects audio energy only. Scene time belongs to the visual.
     const dt=min(limited ? .12 : .05,(now-last)/1000);
-    const colors=scene===10 ? teslaPalette(hueTime) : warpPalette ? warpPalette(still?0:dt) : palettes[max(0,scene)];
+    const colors=scene===6 ? tesseractPalette(hueTime) : scene===10 ? teslaPalette(hueTime) : warpPalette ? warpPalette(still?0:dt) : palettes[max(0,scene)];
     last=now;
     age+=dt;
     const intro=still||!dt?0:exp(-age*4);
@@ -168,11 +181,37 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
     const bass=min(1,.79*lowLevel+.49*music.kick);
     const mid=min(1,.82*midLevel+.42*music.snare);
     const high=min(1,.73*highLevel+.54*music.hat);
-    if(!still) t+=dt*(music.speed+.34*lowLevel+(warpPalette ? .42*mid : 0))+intro*dt*3;
+    if(!still){
+      if(flight){
+        // Ease tempo changes and correct phase gradually without jumping on kick onsets.
+        flight.tempo+=(music.bpm-flight.tempo)*(1-exp(-dt*1.6));
+        const advance=dt*flight.tempo/60;
+        const error=music.beats-flight.beats-advance;
+        flight.beats+=advance+dt*max(-.24,min(.24,error*1.4));
+        t+=dt*(.58+.22*flight.tempo/120);
+        const blend=1-exp(-dt*3);
+        flight.bass+=(bass-flight.bass)*blend;
+        flight.mid+=(mid-flight.mid)*blend;
+        flight.high+=(high-flight.high)*blend;
+        for(let i=0;i<flight.cells.length;i++){
+          flight.cells[i]+=(bins[3+i*i]/255-flight.cells[i])*blend;
+        }
+      }else if(school){
+        // Let the bell expand on a kick and drift back more slowly between beats.
+        bellPulse+=(bass-bellPulse)*(1-exp(-dt*(bass>bellPulse?7:3.5)));
+        swimSpeed+=(music.speed+.2*lowLevel-swimSpeed)*(1-exp(-dt*3));
+        t+=dt*swimSpeed;
+      }else if(warpPalette){
+        warpTempo+=(music.bpm-warpTempo)*(1-exp(-dt*.9));
+        warpEnergy+=(music.energy-warpEnergy)*(1-exp(-dt*2));
+        warpFlow=.5+.5*sin(tau*music.beats/64);
+        t+=dt*(warpTempo/120)*(.42+1.35*warpFlow);
+      }else t+=dt*(music.speed+.34*lowLevel)+intro*dt*3;
+    }
     // Shift the entire canvas at a steady pace, independent of the beat.
     if(!still) hueTime+=dt;
     const haloState=haloLight;
-    const hue=extra?.name==='Phantom Gallop' ? hueTime*6 : haloState ? 0 : scene===10 || extra || warpPalette || travel || school || scene===1 ? 0 : hueDrift.degrees*sin(tau*hueTime/hueDrift.seconds);
+    const hue=extra?.name==='Phantom Gallop' ? hueTime*6 : haloState ? 0 : scene===6 || scene===10 || extra || warpPalette || travel || school || scene===1 ? 0 : hueDrift.degrees*sin(tau*hueTime/hueDrift.seconds);
     if(!limited)canvas.style.filter=`hue-rotate(${hue.toFixed(2)}deg)`;
     ctx.setTransform(canvas.width/w,0,0,canvas.height/h,canvas.width/2,canvas.height/2);
     ctx.globalCompositeOperation='source-over';
@@ -191,7 +230,7 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
     if(travel || nebula){
       ctx.save();
       if(nebula) nebula(ctx,w,h,t,bass,.4*mid+.6*music.bands[3],high,colors);
-      else travel?.(ctx,w,h,still?0:dt,high,music.kick+.45*music.bands[1],mid,music.hat);
+      else travel?.(ctx,w,h,still?0:dt,music.beats,mid,high);
       ctx.restore();
       return;
     }
@@ -217,7 +256,7 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
       const [a,d,s]=stars[i];
       const depth=(d+t*(scene===2 ? .18 : .023))%1;
       const distance=depth*depth*Math.hypot(w,h)*.55+min(w,h)*.1;
-      const size=(.35+s*1.45)*(1+high);
+      const size=(.35+s*1.45)*(1+(warpPalette?warpEnergy:flight?.high??high));
       ctx.fillStyle=colors[s>.5?0:2];ctx.globalAlpha=(.15+s*.65)*sin(depth*PI);
       if(scene===1) ctx.globalAlpha*=.28;
       ctx.fillRect(cos(a)*distance,sin(a)*distance,size,size);
@@ -239,35 +278,49 @@ export function animate(canvas: HTMLCanvasElement, index: number, signal: () => 
     ctx.strokeStyle=ink;
     ctx.globalAlpha=1;
     if(scene>=3) {
+      if(scene===6){
+        // Keep the background and beat clock running even when the object is muted.
+        try{
+          const player=volumeSource?.();
+          const volume=player?.isMuted?.() ? 0 : player?.getVolume?.();
+          if(typeof volume==='number' && Number.isFinite(volume))volumeScale=max(0,min(1,volume/75));
+        }catch{ /* Keep the last scale while the iframe is being replaced. */ }
+        if(!volumeScale)return;
+      }
       ctx.save();
       // Half extents include motion and the loudest possible input.
       const bounds=[[1,1],[1,1.15],[1.04,1.21],[1.28,1.28],[1,1],[1.81,1.55],[1.55,1.27],[1,1]];
       const [rx,ry]=bounds[scene-3];
       const unit=scene===4 ? h/2 :
         min(safeW/(2*rx),safeH/(2*ry));
-      ctx.scale(unit,unit);
-      if(school) school(ctx,safeW/unit,safeH/unit,unit*canvas.width/w,still?0:dt,t,bass,mid,high,colors,bins);
-      else drawScene(ctx,scene,(immersive?w:safeW)/unit,(immersive?h:safeH)/unit,t,bass,mid,high,colors,bins);
+      ctx.scale(unit*volumeScale,unit*volumeScale);
+      if(school) school(ctx,safeW/unit,safeH/unit,unit*canvas.width/w,still?0:dt,t,bellPulse,mid,high,colors,bins);
+      else if(flight) drawScene(ctx,scene,safeW/unit,safeH/unit,t,flight.bass,flight.mid,flight.high,colors,bins,174,0,flight);
+      else drawScene(ctx,scene,(immersive?w:safeW)/unit,(immersive?h:safeH)/unit,t,bass,mid,high,colors,bins,174,eclipse?.(hueTime));
       ctx.restore();
       return;
     }
-    const layers=64, steps=w<540?144:260;
+    const layers=80, steps=w<540?144:200;
     for(let j=0;j<layers;j++) {
+      // Fade in the midpoints of existing gaps without moving the original rings.
+      const mix=j%4===0 ? 1 : j%2===0 ? min(1,warpFlow*2) : max(0,warpFlow*2-1);
+      if(mix<.001)continue;
+      const opacity=mix*mix*(3-2*mix);
       const z=(j/layers+t*.16)%1;
       ctx.beginPath();
       for(let i=0;i<=steps;i++) {
         const a=i/steps*tau;
-        const radius=r*(.055+(.95+.12*mid)*z**2)*(1+.115*cos(6*a+t+z*6)+bass*.14);
+        const radius=r*(.055+(.97+.08*warpEnergy)*z**2)*(1+.115*cos(6*a+t+z*6)+warpEnergy*.06);
         const angle=a+z*2-t*.4;
         ctx.lineTo(radius*cos(angle)+w*.12*(1-z)*sin(z*5+t),
           radius*sin(angle)+h*.13*(1-z)*cos(z*4+t));
       }
       ctx.closePath();
-      ctx.globalAlpha=min(1,z*10,(1-z)*6)*.8;
+      ctx.globalAlpha=min(1,z*10,(1-z)*6)*.8*opacity;
       ctx.lineWidth=.6+z*z*2;
       ctx.stroke();
       if(j%5===0) {
-        ctx.globalAlpha*=.16;ctx.lineWidth=6+high*8;ctx.stroke();
+        ctx.globalAlpha*=.16;ctx.lineWidth=6+warpEnergy*8;ctx.stroke();
       }
     }
     ctx.globalAlpha=1;
@@ -444,18 +497,22 @@ function createTraveller(density:()=>number,report?:(color:string)=>void){
     const a=i*2.399963;
     return {x:cos(a),y:sin(a),depth:Math.random(),size:Math.random()};
   });
-  const duration=()=>18+Math.random()*12;
+  const duration=()=>32+16*Math.floor(Math.random()*3);
   let hue=Math.random()*360;
   report?.('hsl('+hue+',76%,80%)');
-  let distance=0, elapsed=0, span=duration(), accelerating=true;
-  return (c:CanvasRenderingContext2D,w:number,h:number,dt:number,high:number,boost:number,voice:number,attack:number)=>{
-    elapsed+=dt;
-    if(elapsed>=span){
-      elapsed-=span;
+  let distance=0,start=1,span=duration(),accelerating=true,voice=0,lightLevel=0;
+  return (c:CanvasRenderingContext2D,w:number,h:number,dt:number,beat:number,mid:number,high:number)=>{
+    // Keep the turning points on whole beats, with zero acceleration at each end.
+    while(beat>=start+span){
+      start+=span;
       span=duration();
       accelerating=!accelerating;
     }
-    const speed=.62+.48*boost+(accelerating ? -.44 : .44)*cos(PI*elapsed/span);
+    const progress=max(0,beat-start)/span;
+    const speed=.62+(accelerating ? -.44 : .44)*cos(PI*progress);
+    const blend=1-exp(-dt*2.5);
+    voice+=(mid-voice)*blend;
+    lightLevel+=(high-lightLevel)*blend;
     distance=(distance+speed*dt)%1;
     // Rotate adjacent hues together, widening the range slightly at speed.
     hue=(hue+dt*5)%360;
@@ -487,7 +544,7 @@ function createTraveller(density:()=>number,report?:(color:string)=>void){
       const width=(.55+size*u*1.65)/min(w,h)*2;
       c.beginPath();c.moveTo(x*back,y*back);c.lineTo(x*r,y*r);
       c.strokeStyle=trails[i%trails.length];
-      const alpha=min(1,u*7)*min(1,.25+.55*size+.18*high+.24*attack);
+      const alpha=min(1,u*7)*min(1,.25+.55*size+.24*lightLevel);
       if(size>.72){
         c.lineWidth=width*4;c.globalAlpha=alpha*.12;c.stroke();
       }
@@ -649,7 +706,7 @@ function createSilkTint(){
     }
     const u=min(1,elapsed/5);
     const fade=u*u*(3-2*u);
-    return 72*(split?fade:1-fade);
+    return 18+12*(split?fade:1-fade);
   };
 }
 
@@ -657,9 +714,10 @@ function drawSilk(c:CanvasRenderingContext2D,w:number,h:number,t:number,
   bass:number,mid:number,high:number,colorSeconds:number,separation:number) {
   const x=w*.5, y=h*(.293+.046*bass), time=t*.38;
   const hue=185+360*(colorSeconds%120)/120;
-  const threads=min(264,max(108,Math.ceil(h*.4)));
-  for(let layer=0;layer<2;layer++){
-    const a=time+layer*2.7, sign=layer?-1:1;
+  // Share the original thread budget across three neighbouring hues.
+  const threads=min(176,max(72,Math.ceil(h*.4*2/3)));
+  for(let layer=0;layer<3;layer++){
+    const a=time+layer*tau/3, sign=layer===1?-1:1;
     const tint=hue+layer*separation;
     const ink=c.createLinearGradient(-x,0,x,0);
     for(const f of [0,1/7,6/7,1]){
@@ -774,8 +832,29 @@ function createSchool(){
   };
 }
 
+function createEclipsePath(){
+  const approach=24,hold=14;
+  let departure=approach+hold,reach=0,leg=0;
+  return (seconds:number)=>{
+    if(seconds<approach)return .5+.5*cos(PI*seconds/approach);
+    if(seconds<departure)return 0;
+    if(!leg){
+      reach=.1+.65*Math.random();
+      leg=8+16*reach;
+    }
+    const elapsed=seconds-departure;
+    if(elapsed>=2*leg){
+      departure+=2*leg+hold;
+      leg=0;
+      return 0;
+    }
+    return reach*(.5-.5*cos(PI*elapsed/leg));
+  };
+}
+
 function drawScene(c:CanvasRenderingContext2D,scene:number,w:number,h:number,t:number,
-  bass:number,mid:number,high:number,p:string[],bins:Uint8Array,medusaHue=174) {
+  bass:number,mid:number,high:number,p:string[],bins:Uint8Array,medusaHue=174,excursion=0,
+  flight?:{beats:number,cells:Float32Array}) {
   function stroke(alpha:number,width=.006) {
     c.globalAlpha=alpha;
     c.lineWidth=width;
@@ -789,7 +868,8 @@ function drawScene(c:CanvasRenderingContext2D,scene:number,w:number,h:number,t:n
   if(scene===3) {
     // The Moon just covers the photosphere at totality.
     const sun=.615, moon=.625, offset=.007+.062*(.5+.5*cos(t*.46))**3;
-    c.rotate(-.63+.14*sin(t*.31));
+    const tilt=-.63+.14*sin(t*.31);
+    c.rotate(tilt);
     glow(0,0,2.4,p[1],.17+.16*bass);
     const corona=c.createRadialGradient(0,0,sun,0,0,1.68);
     corona.addColorStop(0,'#fffada');
@@ -830,10 +910,13 @@ function drawScene(c:CanvasRenderingContext2D,scene:number,w:number,h:number,t:n
     c.fillStyle='#fff9de';c.globalAlpha=1;
     c.beginPath();c.arc(0,0,sun,0,tau);c.fill();
     c.globalCompositeOperation='source-over';c.fillStyle='#030207';
-    c.beginPath();c.arc(-offset,0,moon,0,tau);c.fill();
+    // Keep the passage horizontal despite the rotation of the corona.
+    const travel=(sun+moon)*excursion;
+    const contact=exp(-6*excursion);
+    c.beginPath();c.arc(-travel*cos(tilt)-offset*contact,travel*sin(tilt),moon,0,tau);c.fill();
     c.globalCompositeOperation='lighter';c.strokeStyle='#fff1bd';
-    stroke(.84,.004);stroke(.18,.018);
-    const flare=.25+offset*7+.25*high;
+    stroke(.08+.76*contact,.004);stroke(.18*contact,.018);
+    const flare=(.25+offset*7+.25*high)*contact;
     glow(sun,0,.36+.22*bass,'#ff8b36',flare);
     glow(sun,0,.095,'#ffffff',flare);
     c.scale(1,.026);glow(sun,0,1.36,'#ffcc83',flare*.64);
@@ -876,7 +959,7 @@ function drawScene(c:CanvasRenderingContext2D,scene:number,w:number,h:number,t:n
     }
   } else if(scene===5) {
     c.translate(0,-.27+.09*sin(t*2));
-    const size=.68+.16*sin(t*2)+bass*.14;
+    const size=.68+.16*sin(t*2)+bass*.09;
     const hue=medusaHue;
     const iridescence=c.createLinearGradient(0,-.66,0,1.3);
     for(let i=0;i<=6;i++){
@@ -947,7 +1030,7 @@ function drawScene(c:CanvasRenderingContext2D,scene:number,w:number,h:number,t:n
       for(const bit of [1,2,4,8]) if(!(i&bit)){
         const [X,Y,D]=points[i|bit], near=.5+.33*(d+D);
         const bridge=bit===8;
-        const color=bridge?p[2]:i&8?p[0]:'#9775ff';
+        const color=bridge?p[2]:i&8?p[0]:p[4];
         c.strokeStyle=color;c.beginPath();c.moveTo(x,y);c.lineTo(X,Y);
         stroke(.07+.08*near,.038+.015*bass);
         stroke(.34+.6*near,.005+.008*near);
@@ -959,11 +1042,14 @@ function drawScene(c:CanvasRenderingContext2D,scene:number,w:number,h:number,t:n
       glow(x,y,.065+.08*high,i&8?p[0]:p[2],.54+.4*high);
       glow(x,y,.021+.012*high,p[3],.98);
     });
-  } else if(scene===9) {
-    // Swallowtail wings. The lower pair trails the leading edge of each beat.
-    const beat=t*2.35+.48*sin(t*1.7);
+  } else if(scene===9 && flight) {
+    // One wing cycle per four beats, lingering briefly with wings spread.
+    const phase=flight.beats*tau/4;
+    const beat=phase-.24*sin(phase);
+    const bank=.052*cos(t*.62)+.016*cos(t*1.37);
     c.lineCap='round';
-    c.translate(0,.045*sin(beat));
+    c.translate(.12*sin(t*.62)+.025*sin(t*1.37),.055*sin(t*.83)+.022*sin(beat-.6));
+    c.rotate(bank);
     glow(0,0,1.52,'#ae1862',.21+.12*bass);
     for(const side of [-1,1]){
       c.save();c.scale(side,1);
@@ -976,8 +1062,8 @@ function drawScene(c:CanvasRenderingContext2D,scene:number,w:number,h:number,t:n
       }
       for(const upper of [false,true]){
         c.save();
-        const flap=.5+.5*cos(beat-(upper?0:.55));
-        c.scale(.69+.3*flap+.09*bass,1);
+        const flap=.5+.5*cos(beat-(upper?0:.44)-side*bank);
+        c.scale(.72+.27*flap+.035*bass,1);
         c.rotate((flap-.5)*.11);
         const count=upper?13:10;
         const silk=c.createLinearGradient(0,0,upper?1.26:.73,upper?-.74:.64);
@@ -991,7 +1077,7 @@ function drawScene(c:CanvasRenderingContext2D,scene:number,w:number,h:number,t:n
           return [radius*cos(curve),radius*sin(curve)*(upper ? .76:.93)];
         }
         for(let i=0;i<count;i++){
-          const power=bins[3+i*i]/255;
+          const power=flight.cells[i];
           const wave=(.5+.5*cos(i*.51-t*3))**4;
           c.beginPath();
           for(let j=0;j<=32;j++){

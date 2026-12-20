@@ -64,7 +64,7 @@ export default function Visualizer({open,capture,status,playing,mode,video,hasVi
       if(!!sample!==synced){synced=!!sample;setSmart(synced);}
       // Keep the visual mounted while YouTube replaces the player or loads a track.
       return sample ?? (source.current.hasVideo ? {running:false,time:0,beat:0,bpm:120} : null);
-    },color=>setColors(previous=>({...previous,[scenes[scene]]:color})));}
+    },color=>setColors(previous=>({...previous,[scenes[scene]]:color})),false,()=>source.current.player);}
     catch{fail();}
     return ()=>{engine.current?.destroy();engine.current=null;};
   },[open,scene,capture,rhythm]);

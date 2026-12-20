@@ -57,22 +57,25 @@ const aurora:Effect=(c,w,h,r,t,b,m,a,seconds=0)=>{
   c.drawImage(curtain,-w/2,-h,w,h*2);
 };
 
-const helix:Effect=(c,w,h,r,t,b,m,a,seconds=0)=>{
-  const roll=(w>h?-.24:-1.32)+turn*seconds/108;
-  const tilt=.52*sin(turn*seconds/48);
-  const spin=turn*seconds/22+.12*sin(t*.7);
+const helix:Effect=(c,w,h,r,t,b,m,a,seconds,still,music)=>{
+  const beat=music?.beats??seconds*2;
+  // Axial spin, depth rotation and screen roll share the continuous beat clock.
+  const roll=(w>h?-.24:-1.32)+turn*beat/160;
+  const tilt=turn*beat/96;
+  const spin=turn*beat/32+.055*sin(turn*beat);
   const ct=cos(tilt), st=sin(tilt);
-  const radius=r*(.36+.14*b);
+  const zoom=1+.05*sin(turn*beat/16)+.01*cos(turn*beat);
+  const radius=r*.42;
   const diagonal=hypot(w,h);
   const camera=diagonal*2;
-  // Extend both strands past the clipping edge, even on the receding side.
-  const extent=Math.min(w/max(.001,abs(cos(roll))),h/max(.001,abs(sin(roll))));
-  const length=Math.min(diagonal,extent*.72+radius*2);
+  // Keep the strand length fixed as its ends swing into view.
+  const length=diagonal*.68;
   const step=max(r/25,diagonal/460);
   const count=Math.ceil(length/step);
-  const drift=60*sin(turn*seconds/90);
+  const drift=(seconds*6)%360;
   const colors=['hsl('+(186+drift)+',100%,60%)','hsl('+(337+drift)+',100%,63%)'];
   c.rotate(roll);
+  c.scale(zoom,zoom);
   c.globalCompositeOperation='lighter';
   light(c,0,0,r*1.6,'#25103c');
   for(let i=-count;i<=count;i++){
@@ -83,7 +86,9 @@ const helix:Effect=(c,w,h,r,t,b,m,a,seconds=0)=>{
     const far=camera/(camera-x*st+z*ct);
     const x1=(x*ct-z*st)*near, y1=y*near;
     const x2=(x*ct+z*st)*far, y2=-y*far;
-    c.globalAlpha=.17+.32*m;
+    // Reduce additive overlap when looking straight down the helix.
+    const opacity=(.24+.76*Math.sqrt(abs(ct)))*Math.min(1,(count-abs(i))/12);
+    c.globalAlpha=(.17+.32*m)*opacity;
     c.strokeStyle='hsl('+(254+drift)+',100%,79%)';
     c.lineWidth=max(1,r*.006*near);
     c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke();
@@ -92,9 +97,9 @@ const helix:Effect=(c,w,h,r,t,b,m,a,seconds=0)=>{
       const scale=j===0?near:far;
       const px=j===0?x1:x2, py=j===0?y1:y2;
       const size=max(.7,r*(.009+.021*depth+.009*a)*scale);
-      c.globalAlpha=(.4+.6*depth)*.53;
+      c.globalAlpha=(.4+.6*depth)*.53*opacity;
       light(c,px,py,size*3,colors[j]);
-      c.globalAlpha=.4+.6*depth;
+      c.globalAlpha=(.4+.6*depth)*opacity;
       c.fillStyle=colors[j];
       dot(c,px,py,size);
     }
@@ -468,7 +473,11 @@ const cathedral:Effect=(c,w,h,r,t,b,m,a,seconds=0,_still,music)=>{
 };
 
 const rainSeed=Math.random()*1000;
-const drops:Effect=(c,w,h,r,t,b,m,a,seconds=0)=>{
+const rainFields=new WeakMap<Brush,{
+  last:number,step:number,intensity:number,credit:number,id:number,
+  impacts:{born:number,id:number}[]
+}>();
+const drops:Effect=(c,w,h,r,t,b,m,a,seconds,still,music)=>{
   c.globalCompositeOperation='lighter';
   // One moving film palette for the whole surface, including older ripples.
   const hue=(156+seconds*3)%360;
@@ -478,18 +487,38 @@ const drops:Effect=(c,w,h,r,t,b,m,a,seconds=0)=>{
   const crestColor='hsl('+hue+',95%,79%)';
   const pearlColor='hsl('+hue+',100%,86%)';
   light(c,0,0,max(w,h)*.69,'hsl('+hue+',68%,9%)');
-  // Sample a rolling window of impacts, including rain before the first frame.
-  // Positions and expansion depend only on elapsed time, never on a beat.
-  const interval=.62;
-  const latest=Math.floor(seconds/interval);
+  const step=Math.floor(music.beats*2);
+  let rain=rainFields.get(c);
+  if(!rain || seconds<rain.last){
+    rain={last:seconds,step,intensity:0,credit:0,id:0,impacts:[{born:seconds-.08,id:0}]};
+    rainFields.set(c,rain);
+  }
+  const dt=still?0:Math.min(.15,seconds-rain.last);
+  rain.last=seconds;
+  const presence=Math.pow(b*m*a,1/3);
+  const strength=Math.min(1,1.6*music.level+.7*music.energy+.65*presence);
+  rain.intensity+=(strength-rain.intensity)*(1-Math.exp(-dt*(strength>rain.intensity?1.5:.65)));
+  // Start with one impact every four beats. Fill the beats before adding offbeats.
+  const u=Math.min(1,seconds/24);
+  const density=.25+u*u*(3-2*u)*(.16+1.59*rain.intensity);
+  if(dt && step!==rain.step){
+    rain.step=step;
+    rain.credit+=step%2===0 ? Math.min(1,density) : max(0,density-1);
+    if(rain.credit>=1){
+      rain.credit-=1;
+      rain.impacts.push({born:seconds-dt*.5,id:++rain.id});
+    }
+  }
+  // Existing ripples keep their own clock through tempo changes and quiet passages.
+  while(rain.impacts.length && seconds-rain.impacts[0].born>=9.4)rain.impacts.shift();
   const unit=max(r,Math.min(w,h)*.31);
-  for(let id=latest-16;id<=latest;id++){
+  for(const {born,id} of rain.impacts){
     const seed=rainSeed+id*71.37;
     const random=(slot:number)=>{
       const value=sin(seed+slot*137.53)*43758.5453;
       return value-Math.floor(value);
     };
-    const age=seconds-(id+.94*random(0))*interval;
+    const age=seconds-born;
     const life=6.8+2.6*random(1);
     if(age<=0 || age>=life) continue;
     const p=age/life;
@@ -550,7 +579,23 @@ const mosaic:Effect=(c,w,h,r,t,b,m,a,seconds=0)=>{
   }
 };
 
-const murmuration:Effect=(c,w,h,r,t,b,m,a,seconds=0)=>{
+const flocks=new WeakMap<Brush,{last:number,time:number,tempo:number,bass:number,mid:number,high:number}>();
+const murmuration:Effect=(c,w,h,r,_t,b,m,a,seconds,still,music)=>{
+  let flock=flocks.get(c);
+  if(!flock || seconds<flock.last){
+    flock={last:seconds,time:0,tempo:120,bass:0,mid:0,high:0};
+    flocks.set(c,flock);
+  }
+  const dt=still?0:Math.min(.15,seconds-flock.last);
+  flock.last=seconds;
+  // Follow the tempo over several beats, keeping individual kicks out of the trajectory.
+  flock.tempo+=(music.bpm-flock.tempo)*(1-Math.exp(-dt*.65));
+  flock.bass+=(b-flock.bass)*(1-Math.exp(-dt*1.35));
+  const blend=1-Math.exp(-dt*2.2);
+  flock.mid+=(m-flock.mid)*blend;
+  flock.high+=(a-flock.high)*blend;
+  flock.time+=dt*(.34+.42*flock.tempo/120);
+  const t=flock.time;
   const shift=360*(seconds%300)/300;
   const cool='hsl('+(204.2+shift)+',100%,76.67%)';
   const warm='hsl('+(40.77+shift)+',100%,84.71%)';
@@ -561,13 +606,13 @@ const murmuration:Effect=(c,w,h,r,t,b,m,a,seconds=0)=>{
   light(c,0,0,max(w,h)*.6,'hsl('+(218.18+shift)+',63.22%,17.06%)');
   for(let i=0;i<640;i++){
     const u=i/640, phase=u*5+t*.56;
-    const spread=(.12+.25*b+.13*cos(phase*3))*r;
+    const spread=(.16+.095*flock.bass+.105*cos(phase*3))*r;
     const x=w*(u-.5)*.84+spread*sin(i*37+t*.8);
-    const y=r*(.38*sin(phase*1.6)+.18*cos(phase*3+t))+spread*cos(i*13+t);
-    const wing=max(1,r*(.012+.009*sin(i)+.008*a));
+    const y=r*(.38*sin(phase*1.6)+.15*cos(phase*3+t*.32))+spread*cos(i*13+t);
+    const wing=max(1,r*(.012+.009*sin(i)+.008*flock.high));
     const flap=wing*sin(t*7+i*.24);
     c.strokeStyle=i%5?cool:warm;
-    c.globalAlpha=.32+.36*m+.26*abs(sin(i));
+    c.globalAlpha=.32+.36*flock.mid+.26*abs(sin(i));
     c.lineWidth=max(.8,wing*.29);
     c.beginPath();c.moveTo(x-wing,y-flap);c.lineTo(x,y);c.lineTo(x+wing,y-flap);c.stroke();
   }

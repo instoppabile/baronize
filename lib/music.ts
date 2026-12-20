@@ -5,7 +5,7 @@ export function createMusic(withColumns=true){
   const bands=new Float32Array(7), previous=new Float32Array(7);
   const onset=new Float32Array(7), floor=new Float32Array(7);
   const columns=new Float32Array(45);
-  const frame={bands,columns,bpm:120,beats:0,kick:0,snare:0,hat:0,speed:.42,attack:0,energy:0,drive:0,eruption:-10};
+  const frame={bands,columns,bpm:120,beats:0,kick:0,snare:0,hat:0,speed:.42,attack:0,energy:0,level:0,drive:0,eruption:-10};
   let lastSnare=-1,lastHat=-1;
   let time=0,last=-10,peak=.45,flux=.03,lowFlux=.03,tempo=120;
   const intervals:number[]=[];
@@ -43,6 +43,7 @@ export function createMusic(withColumns=true){
       columns[i]+=(target-columns[i])*(1-exp(-dt*(target>columns[i]?30:6)));
       lo=hi;
     }
+    frame.level=total/gain; // Mean spectrum before automatic gain compensation.
     frame.energy+=(total-frame.energy)*(1-exp(-dt*(total<.001?3:2)));
     frame.attack=max(frame.attack*exp(-dt*13),min(1,max(0,rise-flux*1.35)*9));
     // A snare needs body and crack together. Reserve the bright residual for hats.
