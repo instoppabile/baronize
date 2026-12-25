@@ -165,120 +165,6 @@ function createAmbient(random) {
 (function(exports){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.createMusic = createMusic;
-var edges = [20, 60, 150, 500, 2000, 4000, 8000, 16000];
-var max = Math.max, min = Math.min, exp = Math.exp;
-function createMusic(withColumns) {
-    if (withColumns === void 0) { withColumns = true; }
-    var bands = new Float32Array(7), previous = new Float32Array(7);
-    var onset = new Float32Array(7), floor = new Float32Array(7);
-    var columns = new Float32Array(45);
-    var frame = { bands: bands, columns: columns, bpm: 120, beats: 0, kick: 0, snare: 0, hat: 0, speed: .42, attack: 0, energy: 0, level: 0, drive: 0, eruption: -10 };
-    var lastSnare = -1, lastHat = -1;
-    var time = 0, last = -10, peak = .45, flux = .03, lowFlux = .03, tempo = 120;
-    var intervals = [];
-    return function (bins, hz, dt, beat, bpm, drums) {
-        if (dt <= 0)
-            return frame;
-        time += dt;
-        function mean(lo, hi) {
-            var start = max(1, Math.ceil(lo / hz)), end = min(bins.length, max(start + 1, Math.ceil(hi / hz)));
-            var sum = 0;
-            for (var j = start; j < end; j++)
-                sum += bins[j];
-            return sum / (255 * max(1, end - start));
-        }
-        var rise = 0, low = 0, total = 0;
-        peak = max(.25, peak * exp(-dt * .32));
-        for (var i = 0; i < 7; i++) {
-            var v = mean(edges[i], edges[i + 1]), delta = max(0, v - previous[i]);
-            previous[i] = v;
-            onset[i] = max(0, delta - .009 - 1.6 * floor[i]);
-            floor[i] += (delta - floor[i]) * (1 - exp(-dt * 3));
-            peak = max(peak, v);
-            rise += delta / 7;
-            if (i < 2)
-                low += delta * .5;
-        }
-        var gain = min(2, .92 / peak);
-        for (var i = 0; i < 7; i++) {
-            var target_1 = previous[i] * gain;
-            bands[i] += (target_1 - bands[i]) * (1 - exp(-dt * (target_1 > bands[i] ? 36 : 7)));
-            total += bands[i] / 7;
-        }
-        var lo = hz;
-        for (var i = 0; withColumns && i < 45; i++) {
-            var hi = max(Math.round(lo / hz) + 1, Math.round(Math.pow((16000 / hz), ((i + 1) / 45)))) * hz;
-            var target_2 = mean(lo - hz * .001, hi - hz * .001) * gain;
-            columns[i] += (target_2 - columns[i]) * (1 - exp(-dt * (target_2 > columns[i] ? 30 : 6)));
-            lo = hi;
-        }
-        frame.level = total / gain;
-        frame.energy += (total - frame.energy) * (1 - exp(-dt * (total < .001 ? 3 : 2)));
-        frame.attack = max(frame.attack * exp(-dt * 13), min(1, max(0, rise - flux * 1.35) * 9));
-        var body = onset[2] + .35 * onset[3];
-        var crack = onset[4] + .35 * onset[5];
-        var snap = min(body, crack) * gain;
-        var shimmer = (.55 * onset[5] + .45 * onset[6] - .32 * onset[4]) * gain;
-        frame.snare *= exp(-dt * 12);
-        frame.hat *= exp(-dt * 23);
-        if (snap > .025 && time - lastSnare > .095) {
-            frame.snare = min(1, snap * 6);
-            lastSnare = time;
-        }
-        if (shimmer > .019 && time - lastHat > .052) {
-            frame.hat = min(1, shimmer * 6);
-            lastHat = time;
-        }
-        frame.kick *= exp(-dt * 8);
-        if (drums) {
-            frame.kick = drums.kick;
-            frame.snare = drums.snare;
-            frame.hat = drums.hat;
-            beat = drums.beat;
-            bpm = drums.bpm;
-        }
-        else if (low > max(.035, lowFlux * 1.75) && time - last > .24) {
-            var gap = time - last;
-            if (gap > 1.5)
-                intervals.length = 0;
-            else {
-                intervals.push(gap);
-                if (intervals.length > 7)
-                    intervals.shift();
-                var sorted = intervals.slice().sort(function (a, b) { return a - b; });
-                var period = sorted[Math.floor(sorted.length / 2)];
-                while (period < .315)
-                    period *= 2;
-                while (period > .92)
-                    period /= 2;
-                if (sorted.length >= 2)
-                    tempo = 60 / period;
-            }
-            last = time;
-            frame.kick = min(1, low * gain * 5);
-        }
-        if (frame.kick > .68 && time - frame.eruption > 7)
-            frame.eruption = time;
-        lowFlux += (low - lowFlux) * (1 - exp(-dt * 3));
-        flux += (rise - flux) * (1 - exp(-dt * 3));
-        frame.bpm += ((bpm !== null && bpm !== void 0 ? bpm : tempo) - frame.bpm) * (1 - exp(-dt * 4));
-        var target = beat !== null && beat !== void 0 ? beat : (time - last) * frame.bpm / 60;
-        var error = target - (frame.beats + dt * frame.bpm / 60);
-        var correction = beat === undefined && time - last > 1 ? 0 : error - Math.round(error);
-        frame.beats += dt * (frame.bpm / 60 + max(-.38, min(.38, correction * 3)));
-        var pace = max(.7, min(1.45, frame.bpm / 120));
-        var speed = .42 + pace * (.53 * bands[1] + .58 * frame.energy + 1.12 * frame.kick + .37 * frame.snare + .055 * frame.hat);
-        frame.speed += (min(2.55, speed) - frame.speed) * (1 - exp(-dt * (speed > frame.speed ? 35 : 10)));
-        frame.drive += dt * (frame.kick + .32 * frame.snare + .05 * frame.hat + .4 * bands[3] + .28 * frame.energy);
-        return frame;
-    };
-}
-
-})(modules['./music.ts']={});
-(function(exports){
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
 exports.extraScenes = void 0;
 var sin = Math.sin, cos = Math.cos, PI = Math.PI, abs = Math.abs, max = Math.max, hypot = Math.hypot;
 var turn = 2 * PI;
@@ -1997,10 +1883,12 @@ function attachCheetah(c, refresh, fail) {
     video.playsInline = true;
     video.onloadeddata = refresh;
     video.onerror = fail;
-    clips.set(c, { video: video, last: 0, elapsed: 0, rate: 1, minRate: .1, maxRate: 2.6, kick: 0, snare: 0, hat: 0,
-        level: 0, multiplier: 1, turn: 0, nextTurn: 32, clock: 0, beat: 0, frames: [], pool: [], replay: false, disabled: false });
+    var clip = { video: video, last: 0, elapsed: 0, rate: 1, minRate: .1, maxRate: 2.6, motion: 1, kick: 0, snare: 0, hat: 0,
+        level: 0, multiplier: 1, turn: 0, nextTurn: 32, clock: 0, beat: 0, frames: [], pool: [], replay: false, disabled: false };
+    clips.set(c, clip);
     video.src = '/cheetah.mp4';
     return {
+        setMotion: function (value) { clip.motion = value; },
         pause: function () { video.pause(); },
         destroy: function () {
             clips.delete(c);
@@ -2114,7 +2002,7 @@ var cheetah = function (c, w, h, r, t, b, m, a, seconds, still, music) {
             var smoothing = beats / (brake < 1 ? .12 : .7);
             var change = (target - clip.rate) * (1 - Math.exp(-smoothing));
             clip.rate += max(-2 * dt, min(2 * dt, change));
-            var rate = max(clip.minRate, min(clip.maxRate, clip.rate < .104 ? .1 : clip.rate));
+            var rate = max(clip.minRate, min(clip.maxRate, clip.rate < .104 ? .1 : clip.rate * clip.motion));
             if (Math.abs(video.playbackRate - rate) > .004 || (rate === .1 && video.playbackRate !== rate)) {
                 try {
                     video.playbackRate = rate;
@@ -2363,7 +2251,8 @@ function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rh
     var renderer = rendererIds[index];
     var scene = renderer - 2;
     var extra = extraScenes[renderer - originals.length];
-    var clip = (extra === null || extra === void 0 ? void 0 : extra.name) === 'Cheetah' ? (0, kinetic_scenes_ts_1.attachCheetah)(ctx, refresh, fail) : null;
+    var painted = false;
+    var clip = (extra === null || extra === void 0 ? void 0 : extra.name) === 'Cheetah' ? (0, kinetic_scenes_ts_1.attachCheetah)(ctx, function () { painted = false; refresh(); }, fail) : null;
     var warpPalette = scene === 2 ? createWarpPalette(onInitialColor) : null;
     var warpTempo = 120, warpFlow = .5, warpEnergy = 0;
     var levels = new Float32Array(1024), peaks = new Float32Array(1024);
@@ -2382,7 +2271,9 @@ function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rh
     var nebula = scene === 8 ? createNebula(tv ? min(960, canvas.clientWidth) : canvas.clientWidth, function () { return density[quality]; }) : null;
     var travel = scene === 7 ? createTraveller(function () { return density[quality]; }, onInitialColor) : null;
     var reduced = typeof matchMedia === 'undefined' ? null : matchMedia('(prefers-reduced-motion: reduce)');
-    var painted = false;
+    var moving = false, releaseStart = 0;
+    var muteTimer;
+    var silent = { running: false, time: 0, beat: 0, bpm: 120 };
     var w = 0, h = 0, frame = 0, last = 0, age = 0, t = 0, lowLevel = 0, midLevel = 0, highLevel = 0, visible = true;
     var stars = Array.from({ length: limited ? 100 : 540 }, function (_, i) { return [i * 2.39996, Math.random(), Math.random()]; });
     function band(lo, hi, hz) {
@@ -2404,18 +2295,49 @@ function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rh
     }
     function render(now) {
         var _a;
-        var _b, _c, _d;
+        var _b, _c, _d, _e, _f;
         frame = 0;
         if (!visible || !w || !h) {
             clip === null || clip === void 0 ? void 0 : clip.pause();
             return;
         }
-        var still = paused || !!(reduced === null || reduced === void 0 ? void 0 : reduced.matches);
         var meter = signal();
-        if (!still)
+        var playerRunning = playing();
+        var audible = playerRunning;
+        if (playerRunning && !meter) {
+            try {
+                var player = volumeSource === null || volumeSource === void 0 ? void 0 : volumeSource();
+                audible = !((_b = player === null || player === void 0 ? void 0 : player.isMuted) === null || _b === void 0 ? void 0 : _b.call(player)) && ((_c = player === null || player === void 0 ? void 0 : player.getVolume) === null || _c === void 0 ? void 0 : _c.call(player)) !== 0;
+            }
+            catch (_g) { }
+        }
+        var driven = !!meter || audible;
+        var frozen = paused || !!(reduced === null || reduced === void 0 ? void 0 : reduced.matches);
+        if (driven && !frozen) {
+            moving = true;
+            releaseStart = 0;
+        }
+        else if (moving && !releaseStart) {
+            releaseStart = now;
+        }
+        var progress = releaseStart ? min(1, max(0, (now - releaseStart) / 2000)) : 0;
+        if (progress >= 1 || frozen)
+            moving = false;
+        var motion = moving ? 1 - progress * progress * (3 - 2 * progress) : 0;
+        var still = !moving;
+        if (still) {
+            last = 0;
+            clip === null || clip === void 0 ? void 0 : clip.pause();
+            if (!frozen && playerRunning && !driven && muteTimer === undefined) {
+                muteTimer = setTimeout(function () { muteTimer = undefined; wake(); }, 250);
+            }
+            if (!frozen && painted)
+                return;
+        }
+        else
             frame = requestAnimationFrame(draw);
         var elapsed = now - last;
-        if (!still && last && elapsed < (limited ? [80, 62][quality] : tv ? [48, 39, 32, 15][quality] : meter || playing() ? 15 : 32))
+        if (!still && last && elapsed < (limited ? [80, 62][quality] : tv ? [48, 39, 32, 15][quality] : driven ? 15 : 32))
             return;
         if (!still && last && !document.hidden) {
             slow = elapsed > (limited ? (quality ? 125 : 190) : tv && quality > 0 ? [100, 80, 60, 30][quality] : 125) ? slow + 1 : 0;
@@ -2433,10 +2355,13 @@ function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rh
                 measure();
             }
         }
-        var sync = meter ? null : rhythm === null || rhythm === void 0 ? void 0 : rhythm();
-        var dt = min(limited ? .12 : .05, (now - last) / 1000);
+        var sync = meter ? null : driven ? rhythm === null || rhythm === void 0 ? void 0 : rhythm() : silent;
+        var dt = min(limited ? .12 : .05, elapsed / 1000) * motion;
         var colors = scene === 6 ? tesseractPalette(hueTime) : scene === 10 ? teslaPalette(hueTime) : warpPalette ? warpPalette(still ? 0 : dt) : palettes[max(0, scene)];
-        last = now;
+        if (!still)
+            last = now;
+        painted = true;
+        clip === null || clip === void 0 ? void 0 : clip.setMotion(motion);
         age += dt;
         var intro = still || !dt ? 0 : exp(-age * 4);
         if (meter && (!still || age === dt)) {
@@ -2502,7 +2427,6 @@ function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rh
             ctx.globalAlpha = 1;
             if (extra.name !== 'Opal' && extra.name !== 'Vortex' && extra.name !== 'Moiré')
                 ctx.translate(0, (top - bottom) / 2);
-            painted = true;
             extra.draw(ctx, w, clip || extra.name === 'Caldera' ? safeH : h, min(safeW, safeH) / 2, t, bass, mid, high, hueTime, still, music);
             ctx.restore();
             return;
@@ -2540,10 +2464,10 @@ function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rh
         }
         if (scene !== 10)
             for (var i = 0; i < min(stars.length, 540 * density[quality]); i++) {
-                var _e = stars[i], a = _e[0], d = _e[1], s = _e[2];
+                var _h = stars[i], a = _h[0], d = _h[1], s = _h[2];
                 var depth = (d + t * (scene === 2 ? .18 : .023)) % 1;
                 var distance = depth * depth * Math.hypot(w, h) * .55 + min(w, h) * .1;
-                var size = (.35 + s * 1.45) * (1 + (warpPalette ? warpEnergy : (_b = flight === null || flight === void 0 ? void 0 : flight.high) !== null && _b !== void 0 ? _b : high));
+                var size = (.35 + s * 1.45) * (1 + (warpPalette ? warpEnergy : (_d = flight === null || flight === void 0 ? void 0 : flight.high) !== null && _d !== void 0 ? _d : high));
                 ctx.fillStyle = colors[s > .5 ? 0 : 2];
                 ctx.globalAlpha = (.15 + s * .65) * sin(depth * PI);
                 if (scene === 1)
@@ -2569,18 +2493,18 @@ function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rh
         if (scene >= 3) {
             if (scene === 6) {
                 try {
-                    var player = volumeSource === null || volumeSource === void 0 ? void 0 : volumeSource();
-                    var volume = ((_c = player === null || player === void 0 ? void 0 : player.isMuted) === null || _c === void 0 ? void 0 : _c.call(player)) ? 0 : (_d = player === null || player === void 0 ? void 0 : player.getVolume) === null || _d === void 0 ? void 0 : _d.call(player);
+                    var player = meter ? null : volumeSource === null || volumeSource === void 0 ? void 0 : volumeSource();
+                    var volume = meter ? 75 : ((_e = player === null || player === void 0 ? void 0 : player.isMuted) === null || _e === void 0 ? void 0 : _e.call(player)) ? 0 : (_f = player === null || player === void 0 ? void 0 : player.getVolume) === null || _f === void 0 ? void 0 : _f.call(player);
                     if (typeof volume === 'number' && Number.isFinite(volume))
                         volumeScale = max(0, min(1, volume / 75));
                 }
-                catch (_f) { }
+                catch (_j) { }
                 if (!volumeScale)
                     return;
             }
             ctx.save();
             var bounds = [[1, 1], [1, 1.15], [1.04, 1.21], [1.28, 1.28], [1, 1], [1.81, 1.55], [1.55, 1.27], [1, 1]];
-            var _g = bounds[scene - 3], rx = _g[0], ry = _g[1];
+            var _k = bounds[scene - 3], rx = _k[0], ry = _k[1];
             var unit = scene === 4 ? h / 2 :
                 min(safeW / (2 * rx), safeH / (2 * ry));
             ctx.scale(unit * volumeScale, unit * volumeScale);
@@ -2625,6 +2549,10 @@ function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rh
         cancelAnimationFrame(frame);
         frame = requestAnimationFrame(draw);
     }
+    function wake() {
+        if (!stopped && !paused && !frame && visible)
+            refresh();
+    }
     var head = (_a = canvas.parentElement) === null || _a === void 0 ? void 0 : _a.querySelector('.vision-head');
     var controls = (_b = canvas.parentElement) === null || _b === void 0 ? void 0 : _b.querySelector('.vision-bottom');
     function measure() {
@@ -2662,6 +2590,7 @@ function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rh
     function destroy() {
         var _a;
         stopped = true;
+        clearTimeout(muteTimer);
         clip === null || clip === void 0 ? void 0 : clip.destroy();
         cancelAnimationFrame(frame);
         canvas.style.removeProperty('filter');
@@ -2695,10 +2624,14 @@ function animate(canvas, index, signal, playing, initialPause, onFailure, tv, rh
     }
     return {
         resize: resizeCanvas,
+        wake: wake,
         pause: function (value) {
             paused = value;
-            if (value)
+            if (value) {
                 clip === null || clip === void 0 ? void 0 : clip.pause();
+                moving = false;
+                last = 0;
+            }
             if (value && extra && 'freezeFrame' in extra && extra.freezeFrame) {
                 if (painted)
                     cancelAnimationFrame(frame);
