@@ -1,4 +1,4 @@
-import { createYouTubeProvider } from './youtubejs-provider.ts';
+import { createYouTubeProvider, withSearchDiagnostics } from './youtubejs-provider.ts';
 export type SearchResult = { videoId: string; title: string; channel: string };
 export type SearchFilters = { order: 'relevance' | 'viewCount' | 'date'; duration: 'any' | 'short' | 'medium' | 'long'; musicOnly: boolean };
 export class SearchError extends Error {
@@ -64,7 +64,11 @@ export class YouTubeSearch {
   }
   private async load(query: string, filters: SearchFilters) {
     try {
-      return searchResults(await this.provider(query, filters));
+      return await withSearchDiagnostics(async diagnostic => {
+        const payload = await this.provider(query, filters);
+        if (diagnostic) diagnostic.stage = 'results';
+        return searchResults(payload);
+      });
     } catch (error) {
       if (error instanceof SearchError) throw error;
       throw new SearchError('Ricerca YouTube temporaneamente non disponibile. Riprova tra poco o usa un link.', 503);

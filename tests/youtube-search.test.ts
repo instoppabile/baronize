@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { youtubeOptions } from '../lib/youtubejs-provider.ts';
 import { SearchError, searchFilters, searchResults, YouTubeSearch } from '../lib/youtube-search.ts';
@@ -33,11 +33,77 @@ test('the configured local budget blocks new provider calls but allows cache hit
   await service.search('first'); await assert.rejects(service.search('second'), (error: unknown) => error instanceof SearchError && error.status === 429);
   await service.search('first'); assert.equal(calls, 1);
 });
-test('provider failures hide internal response details and allow retry', async () => {
+function captureDiagnostics(t: TestContext) {
+  const previous = process.env.YOUTUBE_SEARCH_DIAGNOSTICS;
+  process.env.YOUTUBE_SEARCH_DIAGNOSTICS = '1';
+  t.after(() => {
+    if (previous === undefined) delete process.env.YOUTUBE_SEARCH_DIAGNOSTICS;
+    else process.env.YOUTUBE_SEARCH_DIAGNOSTICS = previous;
+  });
+  const warnings: unknown[][] = [];
+  t.mock.method(console, 'warn', (...args: unknown[]) => { warnings.push(args); });
+  return warnings;
+}
+
+test('provider failures hide internal response details and allow retry', async t => {
+  const warnings = captureDiagnostics(t);
   let calls = 0;
   const service = new YouTubeSearch(80, async () => { if (++calls === 1) throw Error('internal-detail'); return payload; });
   await assert.rejects(service.search('song'), (error: unknown) => error instanceof SearchError && error.status === 503 && !error.message.includes('internal-detail'));
   assert.equal((await service.search('song')).length, 1);
+  assert.deepEqual(warnings, [[{ event: 'youtube_search_failed', stage: 'provider', reason: 'unknown', upstream: {} }]]);
+});
+
+test('invalid payloads still return 502 and diagnostics can be disabled', async t => {
+  const warnings = captureDiagnostics(t);
+  const service = new YouTubeSearch(80, async () => ({ error: 'private-response' }));
+  await assert.rejects(service.search('private-query'), { status: 502 });
+  assert.deepEqual(warnings, [[{ event: 'youtube_search_failed', stage: 'results', reason: 'invalid_payload', upstream: {} }]]);
+  process.env.YOUTUBE_SEARCH_DIAGNOSTICS = '0';
+  await assert.rejects(service.search('private-query'), { status: 502 });
+  assert.equal(warnings.length, 1);
+});
+
+test('YouTube.js failures separate session, HTTP, parsing and timeout without logging sensitive data', async t => {
+  const warnings = captureDiagnostics(t);
+  const { Innertube } = await import('youtubei.js');
+  t.mock.method(Innertube, 'create', async () => { throw new TypeError('private-session'); }, { times: 1 });
+  // Use the real YouTube.js client after the first failed initialization, entirely offline.
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (url.pathname === '/sw.js_data') return new Response('private-session', { status: 403 });
+    if (url.pathname === '/youtubei/v1/config') return Response.json({});
+    const { query } = JSON.parse(String(init?.body));
+    if (query === 'private-timeout') throw new DOMException('private-detail', 'TimeoutError');
+    if (query === 'private-html') return new Response('private-html', { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+    if (query === 'private-json') return new Response('private-json', { headers: { 'Content-Type': 'application/json' } });
+    return Response.json({ error: 'private-body' }, { status: 429, headers: { 'Set-Cookie': 'private-cookie' } });
+  });
+  const service = new YouTubeSearch();
+  const unavailable = { status: 503, message: 'Ricerca YouTube temporaneamente non disponibile. Riprova tra poco o usa un link.' };
+  await assert.rejects(service.search('private-session'), unavailable);
+  await assert.rejects(service.search('private-query'), unavailable);
+  await Promise.all(['private-timeout', 'private-html'].map(query => assert.rejects(service.search(query), unavailable)));
+  await assert.rejects(service.search('private-json'), unavailable);
+  assert.equal(warnings.length, 5);
+  assert.doesNotMatch(JSON.stringify(warnings), /private-|youtube\.com|prettyPrint|Set-Cookie/);
+  const events = warnings.map(([entry]) => entry as {
+    stage: string; reason: string; upstream: Record<string, { status?: number; failure?: string; elapsedMs: number }>;
+  });
+  assert.equal(events[0].stage, 'session');
+  assert.equal(events[1].stage, 'search');
+  assert.equal(events[1].reason, 'http');
+  assert.equal(events[1].upstream.session.status, 403);
+  assert.equal(events[1].upstream.config.status, 200);
+  assert.equal(events[1].upstream.search.status, 429);
+  assert.ok(events[1].upstream.search.elapsedMs >= 0);
+  const timeout = events.find(event => event.reason === 'timeout');
+  assert.equal(timeout?.upstream.search.failure, 'timeout');
+  assert.equal(timeout?.upstream.search.status, undefined);
+  const html = events.find(event => event.reason === 'unexpected_html');
+  assert.equal(html?.upstream.search.status, 200);
+  assert.equal(html?.upstream.session, undefined);
+  assert.equal(events[4].reason, 'invalid_json');
 });
 test('advanced filters reject malformed values before any provider request', async () => {
   let calls = 0;
