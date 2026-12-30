@@ -5,6 +5,8 @@ import { analyticsId, analyticsMarkup } from '../../lib/analytics.ts';
 import { tvStyle, remote } from './tv.ts';
 import { visualScript } from './visual.ts';
 import { radioFallback } from '../../lib/youtube.ts';
+import { browserSearchKey } from '../../lib/youtube-search-config.ts';
+import { browserSearchLabels, videoSearchUrl } from '../../lib/youtube-search-common.ts';
 import { copyIconPath, escapeAttribute, siteDescription, siteTitle, siteUrl, socialImageAlt, socialImagePath } from '../../lib/site.ts';
 
 const copyIcon = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${copyIconPath}"/></svg>`;
@@ -58,6 +60,7 @@ export function GET(request: Request) {
 
   const image = new URL(socialImagePath, siteUrl).href;
   const scripted = /^[A-Za-z0-9+/]{22}==$/.test(nonce);
+  const searchKey = browserSearchKey();
   const src = id ? 'https://www.youtube-nocookie.com/embed/' + id +
     '?autoplay=1&amp;controls=0&amp;playsinline=1&amp;enablejsapi=1&amp;origin=' +
     encodeURIComponent(new URL(request.url).origin) +
@@ -100,6 +103,7 @@ export function GET(request: Request) {
       <div id="searchArea"><form id="search"><input id="q" maxlength="120" placeholder="${t('Titolo o artista','Title or artist')}" autocomplete="off">
       <button class="go" id="find">${t('Cerca','Search')}</button>
     </form>
+      ${searchKey && scripted ? `<small>${escapeAttribute(browserSearchLabels[locale].notice)}</small>` : ''}
       <div id="suggest"></div><div class="rail" id="results" aria-live="polite"></div></div>
       <div id="homeVideos">
         <h2>${t('I miei video','My videos')}</h2>
@@ -170,14 +174,73 @@ export function GET(request: Request) {
       <p>Effetti ambientali simulati · Frecce per cambiare scena · OK per uscire da schermo intero</p>
     </div>
   </section>
-  ${scripted ? `<script nonce="${nonce}">${legacyScript(locale, client(tizen))}</script>` : ''}
+  ${scripted ? `<script nonce="${nonce}">${legacyScript(locale, client(tizen, searchKey, locale))}</script>` : ''}
   ${analyticsMarkup(analyticsId(), nonce, locale, '/legacy')}
   </body></html>`, {headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store',
     'Referrer-Policy':'strict-origin-when-cross-origin','X-Content-Type-Options':'nosniff','Content-Language':locale,'Vary':'Accept-Language'}});
 }
 
+// Select one transport when rendering. A failed browser search never resends the query to Baronize.
+function searchScript(key: string | undefined, locale: Locale) {
+  if (key === undefined) return "function searchVideos(query,done){request('search',{query:query,filters:{}},done);}";
+  if (!key) return `function searchVideos(query,done){done(${JSON.stringify(browserSearchLabels[locale].configuration)});}`;
+  const config = JSON.stringify({ key, url: videoSearchUrl, labels: browserSearchLabels[locale] })
+    .replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  return String.raw`
+  var searchConfig=${config}, searchCache=[];
+  function searchText(value){
+    var entities={'&amp;':'&','&quot;':'"','&apos;':"'",'&#39;':"'",'&lt;':'<','&gt;':'>'};
+    return value.slice(0,400).replace(/&(?:amp|quot|apos|lt|gt|#39);/g,function(entity){return entities[entity];});
+  }
+  function searchFailure(status,error){
+    var labels=searchConfig.labels;
+    var reasons=error?[].concat(error.errors,error.details):[];
+    function has(pattern){
+      return reasons.some(function(entry){return entry&&typeof entry.reason==='string'&&pattern.test(entry.reason);});
+    }
+    if(status===429||has(/^(quotaExceeded|dailyLimitExceeded|rateLimitExceeded|userRateLimitExceeded)$/))return labels.quota;
+    if(status===403||has(/^(keyInvalid|API_KEY_INVALID)$/))return labels.configuration;
+    return labels.unavailable;
+  }
+  function searchVideos(query,done){
+    var labels=searchConfig.labels;
+    query=query.replace(/\s+/g,' ');
+    if(query.length>120||/[\x00-\x1f\x7f]/.test(query))return done(labels.unavailable);
+    var cacheKey=query.toLowerCase(), now=Date.now();
+    while(searchCache.length&&searchCache[0].expires<=now)searchCache.shift();
+    for(var i=0;i<searchCache.length;i++){
+      if(searchCache[i].key===cacheKey)return done(null,searchCache[i].data);
+    }
+    var x=createRequest();
+    x.onerror=x.ontimeout=function(){done(labels.unavailable);};
+    x.onload=function(){
+      var body;
+      try{body=JSON.parse(x.responseText);}catch(e){body=null;}
+      if(x.status<200||x.status>=300||!body||!Array.isArray(body.items))return done(searchFailure(x.status,body&&body.error));
+      var results=[], seen=Object.create(null);
+      for(var i=0;i<body.items.length&&results.length<20;i++){
+        var item=body.items[i], id=item&&item.id&&item.id.videoId, snippet=item&&item.snippet;
+        if(typeof id!=='string'||!/^[\w-]{11}$/.test(id)||seen[id]||!snippet||
+          typeof snippet.title!=='string'||!snippet.title.trim()||typeof snippet.channelTitle!=='string')continue;
+        seen[id]=true;
+        results.push({videoId:id,title:searchText(snippet.title),channel:searchText(snippet.channelTitle)});
+      }
+      var data={results:results};
+      if(searchCache.length>=100)searchCache.shift();
+      searchCache.push({key:cacheKey,data:data,expires:Date.now()+600000});
+      done(null,data);
+    };
+    try{
+      x.open('GET',searchConfig.url+'&q='+encodeURIComponent(query),true);
+      x.timeout=15000;
+      x.setRequestHeader('X-Goog-Api-Key',searchConfig.key);
+      x.send(null);
+    }catch(error){x.onerror();}
+  }`;
+}
+
 // ES5 for the TV browser. The form above also works without client-side JS.
-const client = (tizen: boolean) => String.raw`
+const client = (tizen: boolean, searchKey: string | undefined, locale: Locale) => String.raw`
 (function(){
   var tizenHost=${tizen ? 'window.parent!==window&&window.parent' : 'null'};
   function el(id){return document.getElementById(id);}
@@ -570,6 +633,7 @@ const client = (tizen: boolean) => String.raw`
       if(section===3&&panelOpen&&!menuOpen()&&document.activeElement!==el('closePanel'))focus(box.firstElementChild);
     });
   }
+  ${searchScript(searchKey, locale)}
   el('search').onsubmit=function(e){
     e.preventDefault();
     var query=q.value.trim(), box=el('results');
@@ -577,7 +641,7 @@ const client = (tizen: boolean) => String.raw`
     el('home').className='';
     if(query.length<2){box.textContent='Inserisci almeno due caratteri.';return;}
     el('find').disabled=true;box.textContent='Ricerca…';
-    request('search',{query:query,filters:{}},function(error,data){
+    searchVideos(query,function(error,data){
       el('find').disabled=false;
       if(query!==q.value.trim())return;
       if(error){box.textContent=error;return;}

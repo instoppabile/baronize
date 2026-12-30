@@ -8,6 +8,7 @@ import { GET } from '../app/tizen-player/route.ts';
 import { GET as legacy } from '../app/legacy/route.ts';
 import nextConfig from '../next.config.mjs';
 import { proxy } from '../proxy.ts';
+import { browserSearchLabels, videoSearchUrl } from '../lib/youtube-search-common.ts';
 
 const testing: typeof import('next/experimental/testing/server.js') =
   createRequire(import.meta.url)('next/experimental/testing/server.js');
@@ -312,27 +313,49 @@ test('Right still selects the search button in the legacy video panel and on Tiz
   }
 });
 
+const browserKey = 'AIza' + 'a'.repeat(35);
+async function searchFixture(path: string, key?: string, lang = 'it') {
+  const previous = process.env.YOUTUBE_BROWSER_API_KEY;
+  const requests: WebRequest[] = [];
+  class WebRequest {
+    method = '';
+    url = '';
+    headers: Record<string, string> = {};
+    body: string | null = null;
+    status = 200;
+    timeout = 0;
+    responseText = '';
+    onload = () => {};
+    onerror = () => {};
+    ontimeout = () => {};
+    open(method: string, url: string) { this.method = method; this.url = url; }
+    setRequestHeader(name: string, value: string) { this.headers[name] = value; }
+    send(body: string | null) { this.body = body; requests.push(this); }
+  }
+  try {
+    if (key === undefined) delete process.env.YOUTUBE_BROWSER_API_KEY;
+    else process.env.YOUTUBE_BROWSER_API_KEY = key;
+    const html = await render(origin + path + '?remote=tizen&lang=' + lang);
+    const player = startPlayer(html, { postMessage() {} }, () => true, WebRequest);
+    function submit(query: string) {
+      player.nodes.q.value = query;
+      player.nodes.search.onsubmit({ preventDefault() {} });
+    }
+    return { ...player, requests, WebRequest, html, submit };
+  } finally {
+    if (previous === undefined) delete process.env.YOUTUBE_BROWSER_API_KEY;
+    else process.env.YOUTUBE_BROWSER_API_KEY = previous;
+  }
+}
+
 for (const path of ['/tizen-player', '/legacy']) {
   test(path + ' uses the expected request context after the iframe loads', async () => {
-    const requests: WebRequest[] = [];
-    class WebRequest {
-      method = '';
-      url = '';
-      headers: Record<string, string> = {};
-      body: string | null = null;
-      status = 200;
-      responseText = '';
-      onload = () => {};
-      onerror = () => {};
-      open(method: string, url: string) { this.method = method; this.url = url; }
-      setRequestHeader(name: string, value: string) { this.headers[name] = value; }
-      send(body: string | null) { this.body = body; requests.push(this); }
-    }
+    const { nodes, sandbox, requests, WebRequest, html } = await searchFixture(path);
+    assert.ok(!html.includes(videoSearchUrl));
+    assert.ok(!html.includes(browserSearchLabels.it.notice));
     class LocalRequest extends WebRequest {
       send(body: string | null) { super.send(body); this.onerror(); }
     }
-    const html = await render(origin + path + '?remote=tizen&lang=it');
-    const { nodes, sandbox } = startPlayer(html, { postMessage() {} }, () => true, WebRequest);
     const home = requests[0];
     assert.equal(home.method, 'GET');
     assert.equal(home.url, '/api/youtube/recent?page=1');
@@ -361,6 +384,74 @@ for (const path of ['/tizen-player', '/legacy']) {
       assert.equal(nodes.results.textContent, 'Connessione non disponibile. Riprova.');
     }
     assert.equal(nodes.find.disabled, false);
+  });
+
+  test(path + ' queries YouTube directly, filters invalid videos and caches successful searches for ten minutes', async () => {
+    const { nodes, requests, submit, clock, html } = await searchFixture(path, browserKey);
+    assert.ok(html.includes('<small>' + browserSearchLabels.it.notice + '</small>'));
+    assert.deepEqual(requests[0].headers, {});
+    submit('  Rock  & Soul ');
+    submit('ignored');
+    assert.equal(requests.length, 2);
+    const search = requests[1];
+    assert.equal(search.method, 'GET');
+    assert.equal(search.url, videoSearchUrl + '&q=Rock%20%26%20Soul');
+    assert.equal(search.body, null);
+    assert.deepEqual(search.headers, { 'X-Goog-Api-Key': browserKey });
+    assert.ok(search.timeout > 0);
+    nodes.q.value = 'Rock  & Soul';
+    const video = { id: { videoId: '-bc12345678' }, snippet: { title: 'R&amp;B &#39;26', channelTitle: 'Artist' } };
+    search.responseText = JSON.stringify({ items: [null, { ...video, id: { videoId: 'invalid' } }, video, video] });
+    search.onload();
+    assert.equal(nodes.find.disabled, false);
+    assert.equal(nodes.results.children.length, 1);
+    assert.equal(nodes.results.children[0].children[1].textContent, "R&B '26");
+    clock.now += 599999;
+    submit('rock & soul');
+    assert.equal(requests.length, 2);
+    assert.equal(nodes.find.disabled, false);
+    clock.now++;
+    submit('rock & soul');
+    assert.equal(requests.length, 3);
+  });
+
+  test(path + ' never resubmits a failed browser search to Baronize', async () => {
+    const { nodes, requests, submit } = await searchFixture(path, browserKey, 'en');
+    const labels = browserSearchLabels.en;
+    for (const [status, response, expected] of [
+      [429, '', labels.quota],
+      [403, '{"error":{"errors":[{"reason":"quotaExceeded"}]}}', labels.quota],
+      [403, '{"error":{"message":"private"}}', labels.configuration],
+      [400, '{"error":{"details":[{"reason":"API_KEY_INVALID"}]}}', labels.configuration],
+      [200, 'not json', labels.unavailable],
+      [503, '{}', labels.unavailable],
+      [0, 'timeout', labels.unavailable],
+      [0, 'network', labels.unavailable],
+    ] as const) {
+      const count = requests.length;
+      submit('test artist');
+      const search = requests[count];
+      assert.equal(search.url, videoSearchUrl + '&q=test%20artist');
+      search.status = status;
+      search.responseText = response;
+      if (response === 'timeout') search.ontimeout();
+      else if (response === 'network') search.onerror();
+      else search.onload();
+      assert.equal(nodes.results.textContent, expected);
+      assert.equal(nodes.find.disabled, false);
+      assert.equal(requests.length, count + 1);
+    }
+  });
+
+  test(path + ' rejects invalid browser configuration without disclosing it or sending a query', async () => {
+    const key = 'invalid</script><script>unexpected()</script>';
+    const { nodes, requests, submit, html } = await searchFixture(path, key);
+    assert.ok(!html.includes(key));
+    assert.ok(!html.includes(browserSearchLabels.it.notice));
+    submit('test artist');
+    assert.equal(nodes.results.textContent, browserSearchLabels.it.configuration);
+    assert.equal(nodes.find.disabled, false);
+    assert.equal(requests.length, 1);
   });
 }
 
