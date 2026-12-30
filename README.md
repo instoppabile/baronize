@@ -100,17 +100,30 @@ Sei test aggiuntivi verificano parametri Radio, conservazione playlist, URL non 
 
 ### Ricerca di canzoni
 
-La home pubblica presenta due schede: **Link YouTube** e **Ricerca avanzata**. La prima conserva il link, il placeholder di esempio e il pulsante Prova per il campo vuoto; include anche Svuota link. La seconda permette di cercare per titolo o artista, ottenere fino a 8 video e selezionare Riproduci. I pannelli conservano campi e risultati quando si cambia scheda, senza interrompere la riproduzione. Le schede supportano frecce, Home/End e attributi ARIA. Il brano selezionato passa alla stessa normalizzazione Radio dei link incollati. Non ci sono richieste a ogni tasto premuto: serve premere Cerca.
+Premi **Cerca** per ottenere fino a 20 video. Durante la digitazione non viene inviata alcuna ricerca. La riproduzione, la Radio e i link incollati funzionano come prima. Le miniature sono caricate da `i.ytimg.com`.
 
-La ricerca usa YouTube.js (youtubei.js) sul server: non richiede una chiave Google, cookie o login. Installare le dipendenze aggiornate e ricompilare il sito; con Docker usare docker compose up --build -d. YOUTUBE_API_KEY non viene più utilizzata.
+#### Ricerca diretta dal browser
 
-Filtri: pertinenza o popolarità, ultimo mese e durata (breve sotto 3 minuti, media 3–20 minuti, lunga oltre 20 minuti). Privilegia musica aggiunge music alla query: non è un filtro rigoroso per categoria. I risultati non garantiscono l'incorporabilità: rimane disponibile il fallback del player al video singolo. Il brano selezionato continua a usare la Radio/Mix esistente; questa modifica non introduce una nuova coda Mix sul server.
+Per usare la connessione del visitatore su desktop, mobile, `/legacy` e `/tizen-player`, configura una chiave dedicata al browser.
 
-La ricerca usa POST verso /api/youtube/search e non richiede login. YouTube riceve il testo cercato e la connessione del VPS. Query e risultati restano solo in RAM per 10 minuti, massimo 100 voci. Nessuna miniatura remota, cronologia persistente o chiave API. La sessione YouTube.js è condivisa in memoria e non recupera il player JavaScript.
+1. Abilita **YouTube Data API v3** nel progetto Google Cloud e crea una chiave API standard dedicata. La chiave sarà visibile nel browser. Evita di riutilizzare chiavi private o senza restrizioni.
+2. Nelle [restrizioni della chiave](https://docs.cloud.google.com/docs/authentication/api-keys) seleziona **Siti web** e aggiungi `https://baronize.pages.dev` e `https://baronize.pages.dev/*`. Autorizza solo i domini effettivamente utilizzati. Limita la chiave alla sola **YouTube Data API v3**.
+3. Imposta `YOUTUBE_BROWSER_API_KEY` nell'ambiente di esecuzione del Worker Cloudflare che serve il sito, oppure in `.env` per Compose. Non salvare il valore nel repository. Pubblica la nuova build o ricrea l'app locale con la configurazione aggiornata.
+4. Ricarica la pagina. L'avviso sotto il campo indica che la ricerca è diretta. Nel pannello Rete del browser verifica che **Cerca** invii una GET a `https://youtube.googleapis.com/youtube/v3/search` senza POST a `/api/youtube/search`. Radio, titoli e video recenti usano ancora i propri servizi.
 
-YOUTUBE_SEARCH_DAILY_LIMIT=80 limita le nuove ricerche in 24 ore; massimo 6 al minuto e 2 simultanee. Richieste identiche condividono la chiamata e la cache. Questi limiti sono locali, condivisi tra utenti e si azzerano al riavvio. Errori o blocchi di YouTube lasciano disponibili i link diretti. Le API interne possono cambiare e richiedere un aggiornamento della dipendenza.
+Google riceve il testo cercato, l'IP di uscita del browser e l'origine del sito. La richiesta usa l'header `X-Goog-Api-Key` e omette i cookie. I dispositivi che eliminano il referrer possono ricevere un rifiuto. Il browser conserva in memoria fino a 100 ricerche per 10 minuti. Come prima, la versione TV salva anche le ultime 20 ricerche riuscite in `localStorage` per i suggerimenti.
 
-I test simulati coprono normalizzazione, filtri, cache, limiti e gestione degli errori. Installazione, build e ricerca reale non sono state verificate in questo ambiente: il registro npm non è raggiungibile.
+La [quota Google predefinita](https://developers.google.com/youtube/data/determine_quota_cost) è di 100 chiamate `search.list` al giorno per progetto, condivise tra i visitatori. Verifica la quota effettiva nella console Google Cloud. Con la modalità diretta attiva, errori di rete, chiave non valida e quota esaurita non causano un secondo invio al server. Rimane possibile usare un link YouTube.
+
+#### Ricerca tramite server
+
+Con `YOUTUBE_BROWSER_API_KEY` assente o vuota rimane attivo il POST pubblico a `/api/youtube/search`. YouTube.js effettua la ricerca dalla connessione del server senza richiedere credenziali Google. La vecchia variabile `YOUTUBE_API_KEY` viene ignorata. Una chiave browser non vuota con formato errato blocca la ricerca e mostra un errore di configurazione.
+
+Il limite `YOUTUBE_SEARCH_DAILY_LIMIT` vale solo sul server e ha un valore predefinito di 1000 nuove ricerche ogni 24 ore. Ogni istanza accetta al massimo 6 nuove ricerche al minuto e 2 contemporanee. Le richieste identiche condividono la chiamata e la cache in RAM di 100 voci per 10 minuti. I limiti sono condivisi tra i visitatori della stessa istanza e si azzerano al riavvio.
+
+#### Filtri avanzati
+
+La pagina web offre pertinenza, visualizzazioni, ultimo mese e durata. La modalità diretta usa gli ultimi 30 giorni per **Ultimo mese** e le fasce di durata della [Data API](https://developers.google.com/youtube/data/reference/rest/v3/search/list), che possono differire da YouTube.js. **Privilegia musica** aggiunge `music` alla ricerca. La modalità diretta richiede solo video incorporabili e riproducibili su siti esterni. Il player può comunque incontrare restrizioni.
 
 ## Verifiche e stato della consegna
 
