@@ -6,6 +6,7 @@ import { GET } from '../app/legacy/route.ts';
 import { continuePlaylist, isRadio, radioFallback, youtubeSource } from '../lib/youtube.ts';
 import { radioQueue, type YTPlayer } from '../lib/youtube-player.ts';
 import { RelatedVideos, relatedIds } from '../lib/youtube-related.ts';
+import { YouTubeSearch } from '../lib/youtube-search.ts';
 
 const original = 'M7lc1UVf-VE', next = 'DlhWPVJNAOo', other = 'abc12345678';
 
@@ -31,6 +32,34 @@ test('watch next keeps the first 20 distinct videos in order, ignoring playlists
   ]);
   assert.deepEqual(ids.slice(0, 3), [next, other, '00000000000']);
   assert.equal(ids.length, 20);
+});
+
+test('Radio and manual searches keep independent clients when either operation fails', async t => {
+  const { Innertube } = await import('youtubei.js');
+  let created = 0;
+  const calls: string[] = [];
+  t.mock.method(Innertube, 'create', async () => {
+    const id = ++created;
+    return {
+      async getInfo(videoId: string) {
+        calls.push('related-' + id);
+        if (videoId === original) throw Error('suggestions unavailable');
+        return { watch_next_feed: [{ type: 'Video', video_id: next }] };
+      },
+      async search(query: string) {
+        calls.push('search-' + id);
+        if (query === 'unavailable') throw Error('search unavailable');
+        return { videos: [{ is: () => true, id: original, title: 'Song', author: { name: 'Artist' } }] };
+      },
+    };
+  });
+  const related = new RelatedVideos(), search = new YouTubeSearch();
+  await assert.rejects(related.get(original), /suggestions unavailable/);
+  assert.deepEqual(await search.search('song'), [{ videoId: original, title: 'Song', channel: 'Artist' }]);
+  await assert.rejects(search.search('unavailable'), { status: 503 });
+  assert.deepEqual(await related.get(other), [next]);
+  assert.deepEqual(calls, ['related-1', 'search-2', 'search-2', 'related-1']);
+  assert.equal(created, 2);
 });
 
 test('invalid IDs never reach YouTube, concurrent and cached requests share work, failures allow retry', async () => {

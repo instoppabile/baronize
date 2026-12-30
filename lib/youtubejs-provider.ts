@@ -22,8 +22,8 @@ type Diagnostic = {
   upstream: Partial<Record<Endpoint, Attempt>>;
 };
 
-// The client is shared with Radio and concurrent searches. Keep only the
-// current search's transport metadata, never a URL, query, header or body.
+// Concurrent searches share a client. Keep only the current search's
+// transport metadata, never a URL, query, header or body.
 const diagnostics = new AsyncLocalStorage<Diagnostic>();
 
 function failureKind(error: unknown, diagnostic: Diagnostic) {
@@ -93,29 +93,35 @@ const youtubeFetch: typeof fetch = async (input, init) => {
   }
 };
 
-let client: Promise<import('youtubei.js').Innertube> | undefined;
-function youtubeClient() {
-  const diagnostic = diagnostics.getStore();
-  if (diagnostic) diagnostic.stage = client ? 'session' : 'client_import';
-  return client ??= import('youtubei.js').then(({ Innertube }) => {
-    if (diagnostic) diagnostic.stage = 'session';
-    return Innertube.create({
-      lang: 'it', location: 'IT', retrieve_player: false, enable_session_cache: false,
-      fetch: youtubeFetch,
-    });
-  }).catch(error => { client = undefined; throw error; });
+// Each loader reuses its own session, including during initialization.
+function createYouTubeClientLoader() {
+  let client: Promise<import('youtubei.js').Innertube> | undefined;
+  return () => {
+    const diagnostic = diagnostics.getStore();
+    if (diagnostic) diagnostic.stage = client ? 'session' : 'client_import';
+    return client ??= import('youtubei.js').then(({ Innertube }) => {
+      if (diagnostic) diagnostic.stage = 'session';
+      return Innertube.create({
+        lang: 'it', location: 'IT', retrieve_player: false, enable_session_cache: false,
+        fetch: youtubeFetch,
+      });
+    }).catch(error => { client = undefined; throw error; });
+  };
 }
 
+const getRelatedClient = createYouTubeClientLoader();
+
 export async function watchNext(videoId: string) {
-  const youtube = await youtubeClient();
+  const youtube = await getRelatedClient();
   const info = await youtube.getInfo(videoId);
   return info.watch_next_feed ?? [];
 }
 
 export function createYouTubeProvider() {
+  const getSearchClient = createYouTubeClientLoader();
   return async (query: string, filters: SearchFilters): Promise<unknown> => {
     const diagnostic = diagnostics.getStore();
-    const youtube = await youtubeClient();
+    const youtube = await getSearchClient();
     if (diagnostic) diagnostic.stage = 'search';
     const feed = await youtube.search(filters.musicOnly ? `${query} music` : query, youtubeOptions(filters));
     if (diagnostic) diagnostic.stage = 'mapping';

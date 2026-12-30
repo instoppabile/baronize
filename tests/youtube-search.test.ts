@@ -26,6 +26,22 @@ test('identical searches share an in-flight call and subsequent reads use RAM ca
   const [a, b] = await Promise.all([service.search('Song'), service.search('song')]);
   assert.equal(calls, 1); assert.equal(a, b); await service.search(' SONG '); assert.equal(calls, 1);
 });
+test('each search provider initializes one private client even for simultaneous queries', async t => {
+  const { Innertube } = await import('youtubei.js');
+  let created = 0;
+  const calls: number[] = [];
+  t.mock.method(Innertube, 'create', async () => {
+    const id = ++created;
+    return { async search() { calls.push(id); return { videos: [] }; } };
+  });
+  const first = new YouTubeSearch(), second = new YouTubeSearch();
+  assert.equal(created, 0);
+  await Promise.all([first.search('one'), first.search('two')]);
+  await second.search('three');
+  await first.search('four');
+  assert.equal(created, 2);
+  assert.deepEqual(calls, [1, 1, 2, 1]);
+});
 test('the configured local budget blocks new provider calls but allows cache hits', async () => {
   let calls = 0;
   const provider = async () => { calls++; return payload; };
