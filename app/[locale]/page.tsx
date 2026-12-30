@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { browserSearchKey } from '../../lib/youtube-search-config';
 import Experience from '../../components/Experience';
 import LanguageLinks from '../../components/LanguageLinks';
 import { isLocale } from '../../lib/locale';
@@ -30,7 +31,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function Page({ params }: Props) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
-  return <Experience>
+  return <Experience searchKey={browserSearchKey()}>
     <div className="public-toolbar">
       <LanguageLinks locale={locale}/>
     </div>

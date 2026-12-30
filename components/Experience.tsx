@@ -13,7 +13,7 @@ import IptvPlayer from './IptvPlayer';
 import YouTubeRadioPlayer, { RadioToolbar, type Track } from './YouTubeRadioPlayer';
 import { youtubeSource, type YouTubeSource } from '../lib/youtube.ts';
 import { EmbedHistory, type EmbedEntry } from '../lib/youtube-history.ts';
-type ExperienceProps = { initialTab?: 'youtube'; csrf?: never; children?: ReactNode } | { initialTab: 'iptv'; csrf: string; children?: never };
+type ExperienceProps = { initialTab?: 'youtube'; searchKey?: string; csrf?: never; children?: ReactNode } | { initialTab: 'iptv'; searchKey?: never; csrf: string; children?: never };
 const DEFAULT_YOUTUBE_LINK = 'https://youtu.be/DlhWPVJNAOo?si=mxnHNejxiNeM0X-h';
 const MY_VIDEOS_KEY = 'baronize:my-videos';
 const playerTitle = {
@@ -46,7 +46,7 @@ function readMyVideos(): EmbedHistory {
   return new EmbedHistory();
 }
 
-export default function Experience({csrf = '', initialTab = 'youtube', children}:ExperienceProps) {
+export default function Experience({csrf = '', initialTab = 'youtube', searchKey, children}:ExperienceProps) {
   const { locale, t } = useLanguage();
   const tab = initialTab;
   const [audioStatus,setAudioStatus]=useState<AudioStatus>('idle');
@@ -202,7 +202,7 @@ export default function Experience({csrf = '', initialTab = 'youtube', children}
     <div className="listening-screen">
       {header}
       <section className="listening-section" aria-label={t("Scegli un brano", "Choose a track")}>
-        <YouTubeSearch onSelect={selectYoutube} selectedVideoId={yt?.videoId}/>
+        <YouTubeSearch searchKey={searchKey} onSelect={selectYoutube} selectedVideoId={yt?.videoId}/>
         <section className="visualizer-box youtube-panel" aria-labelledby="player-title">
           <div className="visualizer-bar panel-heading">
             <h2 id="player-title">

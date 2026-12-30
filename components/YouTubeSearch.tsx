@@ -4,7 +4,8 @@ import CopyLinkButton from './CopyLinkButton';
 import Icon from './Icon';
 import MobileAction from './MobileAction';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import type { SearchFilters, SearchResult } from '../lib/youtube-search.ts';
+import { browserSearchLabels, type SearchFilters, type SearchResult } from '../lib/youtube-search-common.ts';
+import { browserSearchFailure, createBrowserSearch } from '../lib/youtube-browser-search.ts';
 
 const advancedLabels = {
   it: 'Parametri avanzati',
@@ -30,7 +31,7 @@ const resultLabels = {
   es: { title: 'Resultados', close: 'Cerrar resultados' },
 };
 
-export default function YouTubeSearch({ onSelect, selectedVideoId }: { onSelect: (url: string) => void; selectedVideoId?: string }) {
+export default function YouTubeSearch({ onSelect, selectedVideoId, searchKey }: { searchKey?: string; onSelect: (url: string) => void; selectedVideoId?: string }) {
   const { locale, t } = useLanguage();
   const [query, setQuery] = useState(''), [results, setResults] = useState<SearchResult[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [order, setOrder] = useState<SearchFilters['order']>('relevance'), [duration, setDuration] = useState<SearchFilters['duration']>('any'), [musicOnly, setMusicOnly] = useState(false);
@@ -38,6 +39,8 @@ export default function YouTubeSearch({ onSelect, selectedVideoId }: { onSelect:
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const labels = resultLabels[locale];
+  const direct = useRef<ReturnType<typeof createBrowserSearch> | null>(null);
+  const messages = browserSearchLabels[locale];
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
   async function search(event: FormEvent) {
@@ -46,11 +49,21 @@ export default function YouTubeSearch({ onSelect, selectedVideoId }: { onSelect:
     setBusy(true); setError(''); setResults([]); setSubmitted(query.trim());
     dialog.current?.showModal();
     try {
+      if (searchKey !== undefined) {
+        const searchVideos = direct.current ??= createBrowserSearch(fetch);
+        const videos = await searchVideos(searchKey, query, { order, duration, musicOnly }, abort.signal);
+        if (!abort.signal.aborted) setResults(videos);
+        return;
+      }
       const response = await fetch('/api/youtube/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: query.trim(), filters: { order, duration, musicOnly } }), signal: abort.signal, cache: 'no-store' });
       const data = await response.json();
       if (!response.ok) throw new Error(locale === 'it' && data.error || t("Ricerca non disponibile.", "Search unavailable."));
       if (!abort.signal.aborted) setResults(data.results);
-    } catch (error) { if (!abort.signal.aborted) setError(error instanceof Error ? error.message : t("Ricerca non disponibile.", "Search unavailable.")); }
+    } catch (error) {
+      if (abort.signal.aborted) return;
+      if (searchKey !== undefined) setError(messages[browserSearchFailure(error)]);
+      else setError(error instanceof Error ? error.message : t("Ricerca non disponibile.", "Search unavailable."));
+    }
     finally { if (!abort.signal.aborted) setBusy(false); }
   }
   return <>
@@ -75,6 +88,7 @@ export default function YouTubeSearch({ onSelect, selectedVideoId }: { onSelect:
           </fieldset>
         </details>
       </form>
+      {searchKey && <small className="search-notice">{messages.notice}</small>}
     </section>
     <dialog className="search-lightbox" ref={dialog} aria-labelledby={titleId} data-count={busy ? undefined : results.length}
       onClick={event => {

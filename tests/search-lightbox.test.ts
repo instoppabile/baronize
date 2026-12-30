@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import * as browser from '../lib/youtube-browser-search.ts';
+import * as common from '../lib/youtube-search-common.ts';
 
 const source = readFileSync(new URL('../components/YouTubeSearch.tsx', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, {
@@ -12,7 +14,7 @@ const compiled = ts.transpileModule(source, {
 const video = { videoId: 'abc12345678', title: 'Echoes', channel: 'Studio' };
 
 // Keep hook state between renders and stand in for the browser's native dialog.
-function searchPage(fetch: (url: string, init: RequestInit) => Promise<Response>) {
+function searchPage(fetch: (url: string, init: RequestInit) => Promise<Response>, searchKey?: string) {
   const selected: string[] = [];
   const dialog = {
     open: false,
@@ -37,6 +39,8 @@ function searchPage(fetch: (url: string, init: RequestInit) => Promise<Response>
     return props;
   }
   const modules: Record<string, unknown> = {
+    '../lib/youtube-search-common.ts': common,
+    '../lib/youtube-browser-search.ts': browser,
     react: {
       useState(initial: unknown) {
         const key = index++;
@@ -57,7 +61,7 @@ function searchPage(fetch: (url: string, init: RequestInit) => Promise<Response>
   function render() {
     index = 0;
     elements.clear();
-    exports.default({selectedVideoId: video.videoId, onSelect: (url: string) => selected.push(url)});
+    exports.default({searchKey, selectedVideoId: video.videoId, onSelect: (url: string) => selected.push(url)});
     return Object.fromEntries(elements);
   }
   function submit() {
@@ -133,4 +137,52 @@ test('empty results and errors stay in the lightbox and can be dismissed', async
   assert.equal(failure.render().error.children, 'Riprova');
   assert.equal(failure.render()['results-grid'], undefined);
   assert.equal(failure.render()['result-skeleton'], undefined);
+});
+
+test('browser mode displays results and reuses them without posting the query to Baronize', async () => {
+  let calls = 0;
+  const page = searchPage(async (url, init) => {
+    calls++;
+    assert.equal(new URL(url).origin, common.videoSearchOrigin);
+    assert.equal(new Headers(init.headers).get('X-Goog-Api-Key'), 'test-key');
+    return Response.json({ items: [{ id: { videoId: video.videoId }, snippet: { title: video.title, channelTitle: video.channel } }] });
+  }, 'test-key');
+  assert.equal(page.render()['search-notice'].children, common.browserSearchLabels.it.notice);
+  assert.equal(calls, 0);
+  await page.submit();
+  assert.equal(page.render().strong.children, video.title);
+  page.render()['results-close'].onClick();
+  await page.submit();
+  assert.equal(page.render().strong.children, video.title);
+  assert.equal(calls, 1);
+});
+
+test('direct search errors are localized without a retry through Baronize', async () => {
+  const calls: string[] = [];
+  const page = searchPage(async url => {
+    calls.push(url);
+    return Response.json({ error: { errors: [{ reason: 'quotaExceeded' }], message: 'do not display' } }, { status: 403 });
+  }, 'test-key');
+  await page.submit();
+  assert.equal(page.render().error.children, common.browserSearchLabels.it.quota);
+  assert.equal(calls.length, 1);
+  assert.equal(new URL(calls[0]).origin, common.videoSearchOrigin);
+  const invalid = searchPage(async () => { throw Error('unexpected'); }, '');
+  await invalid.submit();
+  assert.equal(invalid.render().error.children, common.browserSearchLabels.it.configuration);
+});
+
+test('closing the modal cancels the Google request and discards late results', async () => {
+  let signal: AbortSignal | null | undefined;
+  const page = searchPage(async (_, init) => {
+    signal = init.signal;
+    return Response.json({ items: [] });
+  }, 'test-key');
+  const pending = page.submit();
+  page.dialog.close();
+  page.render()['search-lightbox'].onClose({ currentTarget: page.dialog });
+  assert.equal(signal?.aborted, true);
+  await pending;
+  assert.equal(page.render().error, undefined);
+  assert.equal(page.dialog.open, false);
 });

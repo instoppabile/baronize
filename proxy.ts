@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server.js';
 import { isLocale } from './lib/locale.ts';
+import { browserSearchKey } from './lib/youtube-search-config.ts';
+import { videoSearchOrigin } from './lib/youtube-search-common.ts';
 import { analyticsId, analyticsOrigins, analyticsPage } from './lib/analytics.ts';
 export function proxy(request:NextRequest){
   const ua = request.headers.get('user-agent') || '';
@@ -28,7 +30,8 @@ export function proxy(request:NextRequest){
   const ancestors = tizen ? 'frame-ancestors file: chrome-extension:' : "frame-ancestors 'none'";
   const analytics = Boolean(analyticsId() && analyticsPage(pathname));
   const analyticsSources = analytics ? analyticsOrigins : '';
-  const policy=["default-src 'self'",`script-src 'self' 'nonce-${nonce}' 'strict-dynamic' ${tvPlayer ? "'self' https://www.youtube.com https://s.ytimg.com" : ''}${process.env.NODE_ENV==='development'?" 'unsafe-eval'":''}${analytics?' https://www.googletagmanager.com':''}`,"style-src 'self' 'unsafe-inline'",(videoPage ? "img-src 'self' data: https://i.ytimg.com" : "img-src 'self' data:")+analyticsSources,"font-src 'self'","connect-src 'self'"+analyticsSources+(process.env.NODE_ENV==='development'?' ws:':''),"media-src 'self' blob:","worker-src 'self' blob:","frame-src https://www.youtube-nocookie.com" ,ancestors,"object-src 'none'","base-uri 'self'",(pathname === '/tips' ? "form-action 'self' https://www.paypal.com" : "form-action 'self'") ].join('; ');
+  const searchSource = (tvPlayer || isLocale(locale)) && browserSearchKey() ? ' ' + videoSearchOrigin : '';
+  const policy=["default-src 'self'",`script-src 'self' 'nonce-${nonce}' 'strict-dynamic' ${tvPlayer ? "'self' https://www.youtube.com https://s.ytimg.com" : ''}${process.env.NODE_ENV==='development'?" 'unsafe-eval'":''}${analytics?' https://www.googletagmanager.com':''}`,"style-src 'self' 'unsafe-inline'",(videoPage ? "img-src 'self' data: https://i.ytimg.com" : "img-src 'self' data:")+analyticsSources,"font-src 'self'","connect-src 'self'"+analyticsSources+searchSource+(process.env.NODE_ENV==='development'?' ws:':''),"media-src 'self' blob:","worker-src 'self' blob:","frame-src https://www.youtube-nocookie.com" ,ancestors,"object-src 'none'","base-uri 'self'",(pathname === '/tips' ? "form-action 'self' https://www.paypal.com" : "form-action 'self'") ].join('; ');
   const headers=new Headers(request.headers);headers.set('x-nonce',nonce);headers.set('Content-Security-Policy',policy);
   headers.set('x-baronize-locale', isLocale(locale) ? locale : 'it');
   headers.delete('x-baronize-analytics-path');
