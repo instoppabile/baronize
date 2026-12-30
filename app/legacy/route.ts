@@ -6,7 +6,7 @@ import { tvStyle, remote } from './tv.ts';
 import { visualScript } from './visual.ts';
 import { radioFallback } from '../../lib/youtube.ts';
 import { browserSearchKey } from '../../lib/youtube-search-config.ts';
-import { browserSearchLabels, videoSearchUrl } from '../../lib/youtube-search-common.ts';
+import { browserSearchLabels, searchLimit, searchTtlMs, videoSearchUrl } from '../../lib/youtube-search-common.ts';
 import { copyIconPath, escapeAttribute, siteDescription, siteTitle, siteUrl, socialImageAlt, socialImagePath } from '../../lib/site.ts';
 
 const copyIcon = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${copyIconPath}"/></svg>`;
@@ -180,14 +180,99 @@ export function GET(request: Request) {
     'Referrer-Policy':'strict-origin-when-cross-origin','X-Content-Type-Options':'nosniff','Content-Language':locale,'Vary':'Accept-Language'}});
 }
 
+// Match the web search cache so changing clients keeps the same results and expiry.
+const searchCacheScript = String.raw`
+  var searchStorage='baronize:search:v2', searchCache=[], lastSearchRaw=null, memoryOnly=false;
+  function liveSearch(entry,now){
+    return entry&&typeof entry.expiresAt==='number'&&entry.expiresAt>now&&entry.expiresAt<=now+${searchTtlMs};
+  }
+  function validSearchEntry(entry,now){
+    if(!liveSearch(entry,now)||typeof entry.key!=='string'||
+       !Array.isArray(entry.results)||entry.results.length>${searchLimit})return false;
+    var parts;
+    try{parts=JSON.parse(entry.key);}catch(e){return false;}
+    if(!Array.isArray(parts)||parts.length!==5||['server','google'].indexOf(parts[0])<0||
+       typeof parts[1]!=='string'||parts[1].length<2||parts[1].length>120||
+       ['relevance','viewCount','date'].indexOf(parts[2])<0||
+       ['any','short','medium','long'].indexOf(parts[3])<0||typeof parts[4]!=='boolean')return false;
+    var ids=Object.create(null);
+    return entry.results.every(function(video){
+      if(!video||typeof video.videoId!=='string'||!/^[\w-]{11}$/.test(video.videoId)||ids[video.videoId]||
+         typeof video.title!=='string'||!video.title.trim()||video.title.length>400||
+         typeof video.channel!=='string'||video.channel.length>400||video.link!==undefined)return false;
+      ids[video.videoId]=true;
+      return true;
+    });
+  }
+  function saveSearchCache(){
+    if(memoryOnly)return;
+    var entries=searchCache;
+    while(entries.length){
+      try{
+        var raw=JSON.stringify(entries);
+        localStorage.setItem(searchStorage,raw);
+        lastSearchRaw=raw;
+        searchCache=entries;
+        return;
+      }catch(e){
+        // Evict old searches only. Leave the full in-memory cache intact if every write fails.
+        entries=entries.slice(Math.ceil(entries.length/4));
+      }
+    }
+    if(searchCache.length)memoryOnly=true;
+    else try{localStorage.removeItem(searchStorage);lastSearchRaw=null;}catch(e){memoryOnly=true;}
+  }
+  function refreshSearchCache(){
+    var entries=searchCache, now=Date.now(), raw=lastSearchRaw;
+    if(!memoryOnly){
+      try{raw=localStorage.getItem(searchStorage);}catch(e){memoryOnly=true;}
+    }
+    var changed=raw!==lastSearchRaw;
+    if(changed){
+      lastSearchRaw=raw;
+      try{entries=raw===null?[]:JSON.parse(raw);}catch(e){entries=null;}
+    }
+    searchCache=Array.isArray(entries)?entries.slice(-100).filter(function(entry){
+      return changed?validSearchEntry(entry,now):liveSearch(entry,now);
+    }):[];
+    if(!Array.isArray(entries)||entries.length!==searchCache.length)saveSearchCache();
+  }
+  refreshSearchCache();`;
+
 // Select one transport when rendering. A failed browser search never resends the query to Baronize.
 function searchScript(key: string | undefined, locale: Locale) {
-  if (key === undefined) return "function searchVideos(query,done){request('search',{query:query,filters:{}},done);}";
-  if (!key) return `function searchVideos(query,done){done(${JSON.stringify(browserSearchLabels[locale].configuration)});}`;
+  if (key === '') return `function searchVideos(query,done){done(${JSON.stringify(browserSearchLabels[locale].configuration)});}`;
+  return String.raw`
+  ${key ? googleSearchScript(key, locale) : "function fetchVideos(query,done){request('search',{query:query,filters:{}},done);}"}
+  function searchVideos(query,done){
+    query=query.trim().replace(/\s+/g,' ');
+    var key=JSON.stringify(['${key ? 'google' : 'server'}',query.toLowerCase(),'relevance','any',false]);
+    refreshSearchCache();
+    for(var i=searchCache.length-1;i>=0;i--){
+      if(searchCache[i].key===key)return done(null,searchCache[i]);
+    }
+    fetchVideos(query,function(error,data){
+      if(error)return done(error);
+      if(!data||!Array.isArray(data.results))return done('Risposta non valida. Riprova.');
+      var now=Date.now(), expiresAt=data.expiresAt;
+      if(typeof expiresAt==='number'&&isFinite(expiresAt))expiresAt=Math.min(expiresAt,now+${searchTtlMs});
+      var entry={key:key,expiresAt:expiresAt,results:data.results};
+      if(validSearchEntry(entry,now)){
+        refreshSearchCache();
+        searchCache=searchCache.filter(function(item){return item.key!==key;}).slice(-99);
+        searchCache.push(entry);
+        saveSearchCache();
+      }
+      done(null,data);
+    });
+  }`;
+}
+
+function googleSearchScript(key: string, locale: Locale) {
   const config = JSON.stringify({ key, url: videoSearchUrl, labels: browserSearchLabels[locale] })
     .replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
   return String.raw`
-  var searchConfig=${config}, searchCache=[];
+  var searchConfig=${config};
   function searchText(value){
     var entities={'&amp;':'&','&quot;':'"','&apos;':"'",'&#39;':"'",'&lt;':'<','&gt;':'>'};
     return value.slice(0,400).replace(/&(?:amp|quot|apos|lt|gt|#39);/g,function(entity){return entities[entity];});
@@ -202,15 +287,9 @@ function searchScript(key: string | undefined, locale: Locale) {
     if(status===403||has(/^(keyInvalid|API_KEY_INVALID)$/))return labels.configuration;
     return labels.unavailable;
   }
-  function searchVideos(query,done){
+  function fetchVideos(query,done){
     var labels=searchConfig.labels;
-    query=query.replace(/\s+/g,' ');
     if(query.length>120||/[\x00-\x1f\x7f]/.test(query))return done(labels.unavailable);
-    var cacheKey=query.toLowerCase(), now=Date.now();
-    while(searchCache.length&&searchCache[0].expires<=now)searchCache.shift();
-    for(var i=0;i<searchCache.length;i++){
-      if(searchCache[i].key===cacheKey)return done(null,searchCache[i].data);
-    }
     var x=createRequest();
     x.onerror=x.ontimeout=function(){done(labels.unavailable);};
     x.onload=function(){
@@ -218,17 +297,14 @@ function searchScript(key: string | undefined, locale: Locale) {
       try{body=JSON.parse(x.responseText);}catch(e){body=null;}
       if(x.status<200||x.status>=300||!body||!Array.isArray(body.items))return done(searchFailure(x.status,body&&body.error));
       var results=[], seen=Object.create(null);
-      for(var i=0;i<body.items.length&&results.length<20;i++){
+      for(var i=0;i<body.items.length&&results.length<${searchLimit};i++){
         var item=body.items[i], id=item&&item.id&&item.id.videoId, snippet=item&&item.snippet;
         if(typeof id!=='string'||!/^[\w-]{11}$/.test(id)||seen[id]||!snippet||
           typeof snippet.title!=='string'||!snippet.title.trim()||typeof snippet.channelTitle!=='string')continue;
         seen[id]=true;
         results.push({videoId:id,title:searchText(snippet.title),channel:searchText(snippet.channelTitle)});
       }
-      var data={results:results};
-      if(searchCache.length>=100)searchCache.shift();
-      searchCache.push({key:cacheKey,data:data,expires:Date.now()+600000});
-      done(null,data);
+      done(null,{results:results,expiresAt:Date.now()+${searchTtlMs}});
     };
     try{
       x.open('GET',searchConfig.url+'&q='+encodeURIComponent(query),true);
@@ -633,6 +709,7 @@ const client = (tizen: boolean, searchKey: string | undefined, locale: Locale) =
       if(section===3&&panelOpen&&!menuOpen()&&document.activeElement!==el('closePanel'))focus(box.firstElementChild);
     });
   }
+  ${searchCacheScript}
   ${searchScript(searchKey, locale)}
   el('search').onsubmit=function(e){
     e.preventDefault();
