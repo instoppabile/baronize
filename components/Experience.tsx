@@ -231,7 +231,7 @@ export default function Experience({csrf = '', initialTab = 'youtube', searchKey
               <Visualizer open={!video} mode={mode} video={video} hasVideo={!!yt}
                 track={track} switchView={setVideo} fullscreen={mode ? closeScreen : ()=>expand('visualizer')} capture={capture} status={audioStatus} playing={youtubePlaying}/>
             </div>
-            {yt ? <YouTubeRadioPlayer key={yt.watchUrl} source={yt} onTrack={setTrack} onCinema={()=>expand('cinema')} onPlaybackChange={setYoutubePlaying}/>
+            {yt ? <YouTubeRadioPlayer key={yt.watchUrl} searchKey={searchKey} source={yt} onTrack={setTrack} onCinema={()=>expand('cinema')} onPlaybackChange={setYoutubePlaying}/>
               : video && <div className="video-empty"><span><Icon name="play"/></span><p>{t("Il prossimo brano lo scegli tu.", "Pick your next track.")}</p><small>{playerHint[locale]}</small></div>}
             {!yt && <RadioToolbar/>}
           </div>

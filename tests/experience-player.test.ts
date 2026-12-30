@@ -47,6 +47,8 @@ function page(screen: object = {}, fetchRecent: (url: string, init: RequestInit)
     if (type === 'main' && props.ref) props.ref.current = screen;
     const name = type === 'button' && typeof props.children === 'string'
       ? props.children : props.className || type;
+    // A nested MobileAction is represented by a string in this VM, just like plain button text.
+    if (type === 'button' && props.className) elements.set(props.className, props);
     elements.set(name, props);
     return name;
   }
@@ -85,7 +87,7 @@ test('the same toolbar renders before selection, for a Mix and after a fallback'
   const actions = {};
   runInNewContext(compile('MobileAction.tsx'), { exports: actions, require });
   const modules: Record<string, unknown> = {
-    './LocaleProvider': language, './MobileAction': actions,
+    './LocaleProvider': language, './MobileAction': actions, './RadioPlaylist': {},
     '../lib/youtube.ts': {}, '../lib/youtube-player.ts': {},
   };
   const radio = {} as typeof import('../components/YouTubeRadioPlayer');
@@ -103,6 +105,9 @@ test('the same toolbar renders before selection, for a Mix and after a fallback'
   assert.doesNotMatch(active, / disabled/);
   assert.match(active, /Precedente.*Successivo.*Mix <strong>3<\/strong><span>\/<\/span>25.*Solo questo video.*Cinema/);
   assert.match(active, /role="status">Mix 3 \/ 25\. Prossimo brano automatico/);
+  const queue = render({ position: {current: 1, total: 50}, onPlaylist() {} });
+  assert.match(queue, /aria-haspopup="dialog"[^>]*title="Scaletta"/);
+  assert.doesNotMatch(empty, /radio-list-toggle/);
   const single = render({ single: true, onToggleMix() {}, onCinema() {}, notice: 'Premi Play' });
   assert.equal(single.match(/<button[^>]* disabled/g)?.length, 2);
   assert.match(single, /Riprova Mix/);
@@ -302,4 +307,23 @@ test('cinema collapses after seven idle seconds and the bottom edge restores the
   cleanups.forEach(cleanup => cleanup());
   assert.equal(timers.size, 0);
   assert.equal(listeners.size, 0);
+});
+
+test('the web playlist renders all 50 positions, preserves repeated videos and marks the active track', () => {
+  const require = createRequire(import.meta.url);
+  const modules: Record<string, unknown> = {
+    './LocaleProvider': language, './Icon': { default: 'svg' }, '../lib/youtube-player.ts': {},
+  };
+  const playlist = {} as typeof import('../components/RadioPlaylist');
+  runInNewContext(compile('RadioPlaylist.tsx'), {
+    exports: playlist, require: (id: string) => modules[id] ?? require(id),
+  });
+  const ids = Array.from({ length: 50 }, (_, i) => String(i % 49).padStart(11, '0'));
+  const markup = renderToStaticMarkup(createElement(playlist.default, {
+    ids, current: 49, cache: { current: new Map() }, onClose() {}, onSelect() {},
+  }));
+  assert.equal(markup.match(/<li>/g)?.length, 50);
+  assert.equal(markup.match(/aria-current="true"/g)?.length, 1);
+  assert.match(markup, /aria-current="true".*Brano 50/);
+  assert.equal(markup.match(/\/vi\/00000000000\/mqdefault.jpg/g)?.length, 2);
 });

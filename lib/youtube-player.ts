@@ -1,3 +1,5 @@
+import { PAGE_SIZE } from './youtube-history.ts';
+import { videoSearchOrigin } from './youtube-search-common.ts';
 import { radioFallback } from './youtube.ts';
 
 export type YTPlayer = {
@@ -14,6 +16,7 @@ export type YTPlayer = {
   getPlayerState(): number;
   getVolume?(): number;
   isMuted?(): boolean;
+  playVideoAt(index: number): void;
   nextVideo(): void;
   previousVideo(): void;
 };
@@ -26,12 +29,57 @@ function queuedPlayer(target: YTPlayer, ids: string[], start: (index: number) =>
     get(player, key) {
       if (key === 'getPlaylist') return () => ids;
       if (key === 'getPlaylistIndex') return () => 0;
+      if (key === 'playVideoAt') return (index: number) => {
+        if (Number.isInteger(index) && index >= 0 && index < ids.length) start(index);
+      };
       if (key === 'nextVideo') return () => start(1);
       if (key === 'previousVideo') return () => player.seekTo(0, true);
       const value = Reflect.get(player, key);
       return typeof value === 'function' ? value.bind(player) : value;
     },
   });
+}
+
+// Keep the queue order in the player. Metadata responses can omit or reorder videos.
+export async function fetchPlaylistTitles(
+  ids: string[], key: string | undefined, signal: AbortSignal,
+  onTitles: (titles: Map<string, string>) => void, send = fetch,
+) {
+  if (key === '') return;
+  const unique = [...new Set(ids.filter(id => /^[\w-]{11}$/.test(id)))];
+  const size = key ? 50 : PAGE_SIZE;
+  for (let offset = 0; offset < unique.length && !signal.aborted; offset += size) {
+    const batch = unique.slice(offset, offset + size);
+    const url = key
+      ? videoSearchOrigin + '/youtube/v3/videos?part=snippet&fields=items(id,snippet(title))&id=' + batch.join(',')
+      : '/api/youtube/titles?ids=' + batch.join(',');
+    const titles = new Map<string, string>();
+    const add = (id: string, value: unknown) => {
+      if (batch.includes(id) && typeof value === 'string' && value.trim()) titles.set(id, value.trim().slice(0, 400));
+    };
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    signal.addEventListener('abort', cancel, { once: true });
+    const timer = setTimeout(cancel, 10000);
+    try {
+      const response = await send(url, {
+        signal: controller.signal, credentials: 'omit', redirect: 'error',
+        ...(key ? { headers: { 'X-Goog-Api-Key': key }, referrerPolicy: 'strict-origin' as const } : {}),
+      });
+      if (!response.ok) continue;
+      const data = await response.json();
+      if (key) {
+        if (Array.isArray(data?.items)) for (const item of data.items) add(item?.id, item?.snippet?.title);
+      } else {
+        for (const id of batch) add(id, data?.titles?.[id]);
+      }
+    } catch { /* Missing titles never prevent choosing a track. */ }
+    finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', cancel);
+    }
+    if (!controller.signal.aborted && titles.size) onTitles(titles);
+  }
 }
 
 async function lookupRelated(videoId: string, signal: AbortSignal): Promise<string[]> {
@@ -143,8 +191,14 @@ export function radioQueue(target: YTPlayer, videoId: string, update: (player: Y
       phase = 'initial';
     }
   }
+  // A native Mix can appear after the suggestions, with no new player event.
+  function refresh() {
+    if (phase !== 'queued' || !hasMix()) return;
+    finish();
+    update(target);
+  }
   const waiting = () => phase === 'initial' || phase === 'pending' || phase === 'loading';
-  return { ready, stateChanged, error, finish, blocked, waiting };
+  return { ready, stateChanged, error, finish, blocked, waiting, refresh };
 }
 
 type YouTubeAPI = { Player: new (frame: HTMLIFrameElement, options: { events: { onReady(event: YTEvent): void; onStateChange(event: YTEvent): void; onError(event: YTEvent): void; onAutoplayBlocked(): void } }) => YTPlayer };

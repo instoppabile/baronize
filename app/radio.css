@@ -104,3 +104,52 @@ main[data-screen][data-video=true] .up-next span {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+
+.radio-toolbar .radio-list-toggle { color: var(--lime); border-color: #d5fb7540; }
+html:has(.radio-playlist[open]) { overflow: hidden; }
+.radio-playlist {
+  width: min(660px, 100% - 24px);
+  max-width: none;
+  max-height: min(780px, 100vh - 40px);
+  max-height: min(780px, 100dvh - 40px);
+  padding: 0;
+  overflow: hidden;
+  color: #f3f2ee;
+  background: #131416;
+  border: 1px solid #393d42;
+  border-radius: 18px;
+  box-shadow: 0 20px 72px #0009;
+}
+.radio-playlist[open] { display: flex; flex-direction: column; }
+.radio-playlist::backdrop { background: #06070acc; backdrop-filter: blur(6px); }
+.playlist-heading {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 20px; border-bottom: 1px solid var(--line);
+}
+.playlist-heading h2 {
+  display: flex; gap: 12px; align-items: center;
+  font: 600 22px/1.2 'Space Grotesk', sans-serif; margin: 0;
+}
+.playlist-heading h2 span {
+  border-radius: 20px; padding: 4px 10px; font-size: 13px;
+  color: var(--lime); background: #d5fb7512;
+}
+.radio-playlist ol {
+  margin: 0; padding: 8px; overflow-y: auto; overscroll-behavior: contain;
+  list-style: none; scrollbar-color: #545a62 transparent;
+}
+.radio-playlist li button {
+  display: flex; align-items: center; gap: 12px;
+  width: 100%; padding: 10px 14px 10px 8px; text-align: left;
+  border: 1px solid transparent; border-radius: 10px;
+  background: transparent; color: inherit;
+}
+.radio-playlist li button:hover { background: #ffffff0b; }
+.radio-playlist li button:focus-visible { outline-offset: -2px; }
+.radio-playlist li button[aria-current] { border-color: #d5fb7540; background: #d5fb7510; }
+.playlist-number { flex: 0 0 3ch; text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; color: #a7abb2; }
+.radio-playlist li img { width: 88px; aspect-ratio: 16/9; object-fit: cover; border-radius: 6px; background: #0c0d0e; }
+.playlist-title { flex: 1; font-size: 14px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.playlist-title small { display: block; margin-bottom: 2px; font-size: 12px; color: var(--lime); }
+.radio-playlist li svg { flex: none; color: #a7abb2; }
+.radio-playlist [aria-current] :is(.playlist-number, svg) { color: var(--lime); }

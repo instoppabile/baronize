@@ -4,7 +4,7 @@ import { setImmediate } from 'node:timers/promises';
 import { runInNewContext } from 'node:vm';
 import { GET } from '../app/legacy/route.ts';
 import { continuePlaylist, isRadio, radioFallback, youtubeSource } from '../lib/youtube.ts';
-import { radioQueue, type YTPlayer } from '../lib/youtube-player.ts';
+import { fetchPlaylistTitles, radioQueue, type YTPlayer } from '../lib/youtube-player.ts';
 import { RelatedVideos, relatedIds } from '../lib/youtube-related.ts';
 import { YouTubeSearch } from '../lib/youtube-search.ts';
 
@@ -88,7 +88,7 @@ function fixture(state: number, lookup = async (): Promise<string[]> => [next, o
     loadPlaylist(ids, index) { data.loaded.push({ ids, index }); },
     getCurrentTime: () => 42, getDuration: () => 100,
     getVolume: () => 65, isMuted: () => false,
-    playVideo() {}, pauseVideo() {}, nextVideo() {}, previousVideo() {}, destroy() {}, seekTo() {},
+    playVideoAt() {}, playVideo() {}, pauseVideo() {}, nextVideo() {}, previousVideo() {}, destroy() {}, seekTo() {},
   };
   let current = target;
   const queue = radioQueue(target, original, player => { current = player; }, () => data.singles++,
@@ -248,3 +248,65 @@ for (const path of ['legacy', 'tizen-player']) {
     assert.deepEqual(data.loaded, [next]);
   });
 }
+
+test('selecting a suggested track starts at the selected index without an initial reload', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = fixture(1);
+  t.mock.timers.tick(radioFallback.settleMs);
+  await setImmediate();
+  f.player.playVideoAt(3);
+  assert.equal(f.data.loaded.length, 0);
+  f.player.playVideoAt(2);
+  assert.deepEqual(f.data.loaded, [{ ids: [original, next, other], index: 2 }]);
+  f.queue.finish();
+});
+
+test('one videos.list request looks up 50 titles and maps out-of-order results by ID', async () => {
+  const ids = Array.from({ length: 50 }, (_, i) => String(i).padStart(11, '0'));
+  const calls: URL[] = [];
+  const titles = new Map<string, string>();
+  await fetchPlaylistTitles([...ids, 'invalid', ids[0]], 'test-key', new AbortController().signal,
+    batch => batch.forEach((value, id) => titles.set(id, value)), async (input, init) => {
+      calls.push(new URL(String(input)));
+      assert.equal(new Headers(init?.headers).get('X-Goog-Api-Key'), 'test-key');
+      assert.equal(init?.credentials, 'omit');
+      assert.equal(init?.referrerPolicy, 'strict-origin');
+      return Response.json({ items: [ids[49], other, ids[0]].map(id => ({ id, snippet: { title: 'Track ' + id } })) });
+    });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].pathname, '/youtube/v3/videos');
+  assert.equal(calls[0].searchParams.get('id'), ids.join(','));
+  assert.ok(!calls[0].href.includes('test-key'));
+  assert.equal(titles.size, 2);
+  assert.equal(titles.get(ids[49]), 'Track ' + ids[49]);
+});
+
+test('without a browser key, playlist titles use batches of 20 and tolerate missing titles', async () => {
+  const ids = Array.from({ length: 50 }, (_, i) => String(i).padStart(11, '0'));
+  const sizes: number[] = [];
+  const titles: string[] = [];
+  await fetchPlaylistTitles(ids, undefined, new AbortController().signal, batch => titles.push(...batch.keys()),
+    async (input, init) => {
+      const url = new URL(String(input), 'https://baronize.pages.dev');
+      assert.equal(url.pathname, '/api/youtube/titles');
+      assert.equal(new Headers(init?.headers).has('X-Goog-Api-Key'), false);
+      const batch = url.searchParams.get('ids')!.split(',');
+      sizes.push(batch.length);
+      if (sizes.length === 2) throw Error('unavailable');
+      return Response.json({ titles: { [batch[0]]: 'Song' } });
+    });
+  assert.deepEqual(sizes, [20, 20, 10]);
+  assert.deepEqual(titles, [ids[0], ids[40]]);
+});
+
+test('a late native Mix replaces queued suggestions even without a playback event', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = fixture(1);
+  t.mock.timers.tick(radioFallback.settleMs);
+  await setImmediate();
+  assert.equal(f.player.getPlaylist().length, 3);
+  f.data.items = Array.from({ length: 50 }, (_, i) => String(i).padStart(11, '0'));
+  f.queue.refresh();
+  assert.deepEqual(f.player.getPlaylist(), f.data.items);
+  assert.equal(f.data.loaded.length, 0);
+});
