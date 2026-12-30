@@ -1,3 +1,6 @@
+export const searchLimit = 50;
+export const searchTtlMs = 30 * 86400000;
+
 export type SearchResult = { videoId: string; title: string; channel: string };
 export type SearchFilters = { order: 'relevance' | 'viewCount' | 'date'; duration: 'any' | 'short' | 'medium' | 'long'; musicOnly: boolean };
 export class SearchError extends Error {
@@ -21,9 +24,9 @@ export function searchResults(payload: unknown): SearchResult[] {
   const results: SearchResult[] = [];
   for (const raw of items) {
     const item = record(raw), id = record(item?.id), snippet = record(item?.snippet);
-    if (typeof id?.videoId !== 'string' || !/^[\w-]{11}$/.test(id.videoId) || typeof snippet?.title !== 'string' || typeof snippet.channelTitle !== 'string') continue;
+    if (typeof id?.videoId !== 'string' || !/^[\w-]{11}$/.test(id.videoId) || typeof snippet?.title !== 'string' || !snippet.title.trim() || typeof snippet.channelTitle !== 'string') continue;
     if (!results.some(result => result.videoId === id.videoId)) results.push({ videoId: id.videoId, title: title(snippet.title), channel: title(snippet.channelTitle) });
-    if (results.length === 20) break;
+    if (results.length === searchLimit) break;
   }
   return results;
 }
@@ -35,7 +38,7 @@ export function normalizeSearchQuery(input: string) {
 }
 
 export const videoSearchOrigin = 'https://youtube.googleapis.com';
-export const videoSearchUrl = videoSearchOrigin + '/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&videoSyndicated=true&maxResults=20&regionCode=IT&relevanceLanguage=it';
+export const videoSearchUrl = `${videoSearchOrigin}/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&videoSyndicated=true&maxResults=${searchLimit}&regionCode=IT&relevanceLanguage=it`;
 
 export const browserSearchLabels = {
   it: {

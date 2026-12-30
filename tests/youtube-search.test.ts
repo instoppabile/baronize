@@ -142,8 +142,8 @@ test('YouTube.js receives its current filter names and values', () => {
   assert.deepEqual(youtubeOptions({ order: 'viewCount', duration: 'short', musicOnly: false }), { type: 'video', prioritize: 'popularity', duration: 'under_three_mins' });
   assert.deepEqual(youtubeOptions({ order: 'date', duration: 'medium', musicOnly: false }), { type: 'video', prioritize: 'relevance', duration: 'three_to_twenty_mins', upload_date: 'month' });
 });
-test('one search returns up to 20 unique videos after skipping invalid cards', async () => {
-  const items = Array.from({ length: 25 }, (_, i) => ({
+test('one search returns up to 50 unique videos after skipping invalid cards', async () => {
+  const items = Array.from({ length: 55 }, (_, i) => ({
     id: { videoId: String(i).padStart(11, '0') }, snippet: payload.items[0].snippet,
   }));
   let calls = 0;
@@ -152,7 +152,27 @@ test('one search returns up to 20 unique videos after skipping invalid cards', a
     return { items: [null, items[0], ...items] };
   });
   const results = await service.search('music');
-  assert.equal(results.length, 20);
-  assert.equal(results[19].videoId, items[19].id.videoId);
+  assert.equal(results.length, 50);
+  assert.equal(results[49].videoId, items[49].id.videoId);
   assert.equal(calls, 1);
+});
+
+test('concurrent and cached searches share the original expiry until exactly 30 days', async t => {
+  const now = Date.UTC(2026, 11, 1);
+  const ttl = 30 * 86400000;
+  t.mock.timers.enable({ apis: ['Date'], now });
+  let calls = 0;
+  const service = new YouTubeSearch(1, async () => { calls++; return payload; });
+  const [first, concurrent] = await Promise.all([
+    service.searchWithExpiry('My song'), service.searchWithExpiry('  MY   SONG '),
+  ]);
+  assert.equal(first, concurrent);
+  assert.deepEqual(first, { results: searchResults(payload), expiresAt: now + ttl });
+  t.mock.timers.tick(ttl - 1);
+  assert.equal(await service.search('my song'), first.results);
+  assert.equal((await service.searchWithExpiry('my song')).expiresAt, first.expiresAt);
+  assert.equal(calls, 1);
+  t.mock.timers.tick(1);
+  assert.equal((await service.searchWithExpiry('my song')).expiresAt, now + 2 * ttl);
+  assert.equal(calls, 2);
 });

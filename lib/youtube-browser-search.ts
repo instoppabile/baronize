@@ -1,7 +1,9 @@
 import {
   normalizeSearchQuery, searchFilters, searchResults, SearchError, videoSearchUrl,
-  type SearchFilters, type SearchResult,
+  type SearchFilters, searchTtlMs,
 } from './youtube-search-common.ts';
+
+import { createSearchCache, searchCacheKey, validSearchResults } from './youtube-search-cache.ts';
 
 export function browserSearchUrl(query: string, filters: SearchFilters, now: number) {
   const url = new URL(videoSearchUrl);
@@ -35,26 +37,37 @@ export function browserSearchFailure(error: unknown) {
   return 'unavailable';
 }
 
-// Scope the cache to this search form. Never persist search terms or API keys.
-export function createBrowserSearch(send: typeof fetch) {
-  const cache = new Map<string, { results: SearchResult[]; expires: number }>();
-  return async (key: string, input: string, options: SearchFilters, signal: AbortSignal) => {
-    if (!key) throw new SearchError('configuration', 403);
+export function createBrowserSearch(send: typeof fetch, cache = createSearchCache()) {
+  return async (key: string | undefined, input: string, options: SearchFilters, signal: AbortSignal) => {
+    if (key === '') throw new SearchError('configuration', 403);
     if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
     const query = normalizeSearchQuery(input);
     const filters = searchFilters(options);
-    const now = Date.now();
-    const cacheKey = JSON.stringify([query.toLowerCase(), filters]);
-    for (const [id, entry] of cache) if (entry.expires <= now) cache.delete(id);
+    const cacheKey = searchCacheKey(key !== undefined, query, filters);
     const hit = cache.get(cacheKey);
-    if (hit) return hit.results;
+    if (hit) return hit;
+
+    if (key === undefined) {
+      const response = await send('/api/youtube/search', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query, filters }), signal, cache: 'no-store',
+      });
+      const data = await response.json();
+      if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+      if (!response.ok || !validSearchResults(data?.results)) {
+        throw new SearchError(typeof data?.error === 'string' ? data.error : '', response.status);
+      }
+      // A shared server cache hit can already be several days old.
+      cache.put(cacheKey, data.results, data.expiresAt);
+      return data.results;
+    }
 
     const controller = new AbortController();
     const cancel = () => controller.abort();
     signal.addEventListener('abort', cancel, { once: true });
     const timer = setTimeout(cancel, 15000);
     try {
-      const response = await send(browserSearchUrl(query, filters, now), {
+      const response = await send(browserSearchUrl(query, filters, Date.now()), {
         headers: { 'X-Goog-Api-Key': key },
         cache: 'no-store', credentials: 'omit', redirect: 'error',
         referrerPolicy: 'strict-origin', signal: controller.signal,
@@ -63,8 +76,7 @@ export function createBrowserSearch(send: typeof fetch) {
       if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
       if (!response.ok) throw requestError(response.status, payload);
       const results = searchResults(payload);
-      if (cache.size >= 100) cache.delete(cache.keys().next().value!);
-      cache.set(cacheKey, { results, expires: Date.now() + 600000 });
+      cache.put(cacheKey, results, Date.now() + searchTtlMs);
       return results;
     } finally {
       clearTimeout(timer);

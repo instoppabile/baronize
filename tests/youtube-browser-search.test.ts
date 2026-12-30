@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { NextRequest } from 'next/server.js';
 import { browserSearchFailure, createBrowserSearch } from '../lib/youtube-browser-search.ts';
+import { createSearchCache } from '../lib/youtube-search-cache.ts';
 import { browserSearchKey } from '../lib/youtube-search-config.ts';
 import { searchFilters, videoSearchOrigin } from '../lib/youtube-search-common.ts';
 import { proxy } from '../proxy.ts';
@@ -51,7 +52,7 @@ test('one direct request filters for videos, encodes the query, omits cookies an
     assert.equal(init?.redirect, 'error');
     assert.equal(init?.referrerPolicy, 'strict-origin');
     assert.equal(url.searchParams.get('type'), 'video');
-    assert.equal(url.searchParams.get('maxResults'), '20');
+    assert.equal(url.searchParams.get('maxResults'), '50');
     assert.equal(url.searchParams.get('videoEmbeddable'), 'true');
     assert.equal(url.searchParams.get('videoSyndicated'), 'true');
     return Response.json({ items: [video, video, null, { ...video, id: { channelId: 'abc12345678' } }] });
@@ -103,7 +104,7 @@ test('failures are classified without exposing details, retrying or caching', as
   assert.equal(responses.length, 0);
 });
 
-test('cache lives for ten minutes and pending requests time out', async t => {
+test('cache lives for 30 days and pending requests time out', async t => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
   let calls = 0;
   const search = createBrowserSearch(async (_, init) => {
@@ -113,7 +114,7 @@ test('cache lives for ten minutes and pending requests time out', async t => {
     });
   });
   await search(key, 'artist', filters, signal);
-  t.mock.timers.tick(599999);
+  t.mock.timers.tick(30 * 86400000 - 1);
   await search(key, 'artist', filters, signal);
   assert.equal(calls, 1);
   t.mock.timers.tick(1);
@@ -122,4 +123,82 @@ test('cache lives for ten minutes and pending requests time out', async t => {
   const pending = search(key, 'other artist', filters, signal);
   t.mock.timers.tick(15000);
   await assert.rejects(pending, /timeout/);
+});
+
+function testStorage() {
+  const values = new Map<string, string>();
+  return {
+    values,
+    getItem: (id: string) => values.get(id) ?? null,
+    setItem: (id: string, value: string) => { values.set(id, value); },
+    removeItem: (id: string) => { values.delete(id); },
+  };
+}
+
+test('50 valid results survive a new search form and a cache hit never extends the original TTL', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 10000 });
+  const storage = testStorage();
+  const items = Array.from({ length: 60 }, (_, i) => ({ ...video, id: { videoId: String(i).padStart(11, '0') } }));
+  let calls = 0;
+  const open = () => createBrowserSearch(async () => {
+    calls++;
+    return Response.json({ items: [null, items[0], ...items] });
+  }, createSearchCache(storage));
+  const results = await open()(key, '  Test  song  ', filters, signal);
+  assert.equal(results.length, 50);
+  assert.equal(results[49].videoId, items[49].id.videoId);
+  assert.equal(calls, 1);
+  assert.ok(!JSON.stringify([...storage.values]).includes(key));
+  t.mock.timers.tick(30 * 86400000 - 1);
+  assert.deepEqual(await open()(key, 'TEST song', filters, signal), results);
+  assert.equal(calls, 1);
+  t.mock.timers.tick(1);
+  const reopened = open();
+  assert.equal(storage.values.size, 0);
+  await reopened(key, 'test song', filters, signal);
+  assert.equal(calls, 2);
+});
+
+test('server search uses the original expiration and isolates sources and filters on the same device', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 50000 });
+  const storage = testStorage();
+  const requests: string[] = [];
+  const open = () => createBrowserSearch(async input => {
+    requests.push(String(input));
+    return input === '/api/youtube/search'
+      ? Response.json({ results: [], expiresAt: Date.now() + 500 })
+      : Response.json({ items: [video] });
+  }, createSearchCache(storage));
+  await open()(undefined, 'test', filters, signal);
+  await open()(undefined, 'Test', filters, signal);
+  assert.equal(requests.length, 1);
+  assert.equal((await open()(key, 'test', filters, signal)).length, 1);
+  await open()(key, 'test', { ...filters, musicOnly: true }, signal);
+  assert.equal(requests.length, 3);
+  t.mock.timers.tick(500);
+  await open()(undefined, 'test', filters, signal);
+  await open()(key, 'test', filters, signal);
+  assert.equal(requests.length, 4);
+  assert.equal(requests[3], '/api/youtube/search');
+});
+
+test('malformed entries are removed and denied storage falls back to memory', async () => {
+  const storage = testStorage();
+  const id = 'baronize:search:v2';
+  storage.setItem(id, '{bad');
+  createSearchCache(storage);
+  assert.equal(storage.getItem(id), null);
+  const entry = {
+    key: JSON.stringify(['google', 'artist', 'relevance', 'any', false]), expiresAt: Date.now() + 50000,
+    results: [{ videoId: '../invalid', title: 'wrong', channel: 'Artist' }],
+  };
+  storage.setItem(id, JSON.stringify([entry]));
+  createSearchCache(storage);
+  assert.equal(storage.getItem(id), null);
+  storage.setItem = () => { throw Error('full'); };
+  let calls = 0;
+  const search = createBrowserSearch(async () => { calls++; return Response.json({ items: [video] }); }, createSearchCache(storage));
+  await search(key, 'artist', filters, signal);
+  await search(key, 'artist', filters, signal);
+  assert.equal(calls, 1);
 });

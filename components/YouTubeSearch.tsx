@@ -4,7 +4,7 @@ import CopyLinkButton from './CopyLinkButton';
 import Icon from './Icon';
 import MobileAction from './MobileAction';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { browserSearchLabels, type SearchFilters, type SearchResult } from '../lib/youtube-search-common.ts';
+import { browserSearchLabels, SearchError, type SearchFilters, type SearchResult } from '../lib/youtube-search-common.ts';
 import { browserSearchFailure, createBrowserSearch } from '../lib/youtube-browser-search.ts';
 
 const advancedLabels = {
@@ -39,30 +39,26 @@ export default function YouTubeSearch({ onSelect, selectedVideoId, searchKey }: 
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const labels = resultLabels[locale];
-  const direct = useRef<ReturnType<typeof createBrowserSearch> | null>(null);
+  const searchClient = useRef<ReturnType<typeof createBrowserSearch> | null>(null);
   const messages = browserSearchLabels[locale];
   const request = useRef<AbortController | null>(null);
-  useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => {
+    searchClient.current ??= createBrowserSearch(fetch);
+    return () => request.current?.abort();
+  }, []);
   async function search(event: FormEvent) {
     event.preventDefault(); request.current?.abort();
     const abort = new AbortController(); request.current = abort;
     setBusy(true); setError(''); setResults([]); setSubmitted(query.trim());
     dialog.current?.showModal();
     try {
-      if (searchKey !== undefined) {
-        const searchVideos = direct.current ??= createBrowserSearch(fetch);
-        const videos = await searchVideos(searchKey, query, { order, duration, musicOnly }, abort.signal);
-        if (!abort.signal.aborted) setResults(videos);
-        return;
-      }
-      const response = await fetch('/api/youtube/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: query.trim(), filters: { order, duration, musicOnly } }), signal: abort.signal, cache: 'no-store' });
-      const data = await response.json();
-      if (!response.ok) throw new Error(locale === 'it' && data.error || t("Ricerca non disponibile.", "Search unavailable."));
-      if (!abort.signal.aborted) setResults(data.results);
+      const searchVideos = searchClient.current ??= createBrowserSearch(fetch);
+      const videos = await searchVideos(searchKey, query, { order, duration, musicOnly }, abort.signal);
+      if (!abort.signal.aborted) setResults(videos);
     } catch (error) {
       if (abort.signal.aborted) return;
       if (searchKey !== undefined) setError(messages[browserSearchFailure(error)]);
-      else setError(error instanceof Error ? error.message : t("Ricerca non disponibile.", "Search unavailable."));
+      else setError(locale === 'it' && error instanceof SearchError && error.message || t("Ricerca non disponibile.", "Search unavailable."));
     }
     finally { if (!abort.signal.aborted) setBusy(false); }
   }

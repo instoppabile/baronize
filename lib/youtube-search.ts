@@ -1,7 +1,8 @@
 import { createYouTubeProvider, withSearchDiagnostics } from './youtubejs-provider.ts';
-import { SearchError, normalizeSearchQuery, searchFilters, searchResults, type SearchFilters, type SearchResult } from './youtube-search-common.ts';
+import { SearchError, normalizeSearchQuery, searchFilters, searchResults, searchTtlMs, type SearchFilters, type SearchResult } from './youtube-search-common.ts';
 export { SearchError, searchFilters, searchResults, type SearchFilters, type SearchResult } from './youtube-search-common.ts';
 export type SearchProvider = (query: string, filters: SearchFilters) => Promise<unknown>;
+type SearchEntry = { results: SearchResult[]; expiresAt: number };
 export class YouTubeSearch {
   private provider: SearchProvider;
   private limit: number;
@@ -9,17 +10,21 @@ export class YouTubeSearch {
   private calls = 0;
   private minute = Date.now();
   private minuteCalls = 0;
-  private cache = new Map<string, { results: SearchResult[]; expires: number }>();
-  private pending = new Map<string, Promise<SearchResult[]>>();
+  private cache = new Map<string, SearchEntry>();
+  private pending = new Map<string, Promise<SearchEntry>>();
   constructor(limit = 1000, provider: SearchProvider = createYouTubeProvider()) { this.limit = limit; this.provider = provider; }
 
   async search(input: string, filterInput: unknown = {}): Promise<SearchResult[]> {
+    return (await this.searchWithExpiry(input, filterInput)).results;
+  }
+
+  async searchWithExpiry(input: string, filterInput: unknown = {}): Promise<SearchEntry> {
     const query = normalizeSearchQuery(input);
     const filters = searchFilters(filterInput);
     if (!Number.isInteger(this.limit) || this.limit < 1 || this.limit > 10000) throw new SearchError('Configurazione ricerca non valida.', 503);
     const now = Date.now(), cacheKey = JSON.stringify([query.toLowerCase(), filters.order, filters.duration, filters.musicOnly]);
-    for (const [key, value] of this.cache) if (value.expires <= now) this.cache.delete(key);
-    const cached = this.cache.get(cacheKey); if (cached) return cached.results;
+    for (const [key, value] of this.cache) if (value.expiresAt <= now) this.cache.delete(key);
+    const cached = this.cache.get(cacheKey); if (cached) return cached;
     const pending = this.pending.get(cacheKey); if (pending) return pending;
     if (now - this.started >= 86400000) { this.started = now; this.calls = 0; }
     if (now - this.minute >= 60000) { this.minute = now; this.minuteCalls = 0; }
@@ -28,8 +33,9 @@ export class YouTubeSearch {
     this.calls++; this.minuteCalls++;
     const task = this.load(query, filters).then(results => {
       if (this.cache.size >= 100) this.cache.delete(this.cache.keys().next().value!);
-      this.cache.set(cacheKey, { results, expires: Date.now() + 10 * 60000 });
-      return results;
+      const entry = { results, expiresAt: Date.now() + searchTtlMs };
+      this.cache.set(cacheKey, entry);
+      return entry;
     });
     this.pending.set(cacheKey, task);
     try { return await task; } finally { this.pending.delete(cacheKey); }
