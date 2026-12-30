@@ -94,13 +94,25 @@ Il link viene normalizzato senza perdere il parametro list. Se manca start_radio
 
 Il player integra l'IFrame API ufficiale, caricata solo dopo l'avvio dell'utente. YouTube gestisce la playlist; alla fine di un brano il sito controlla che non sia già in corso il successivo e richiama nextVideo() solo quando esiste un'altra traccia. Sono disponibili Precedente, Successivo e Solo questo video. I Mix mancanti, le restrizioni di incorporamento e il blocco autoplay vengono segnalati; non viene effettuato scraping dei suggerimenti. Il visual resta collegato alla stessa scheda durante il cambio brano.
 
+Quando il player web espone più brani, il pulsante **Scaletta** apre l'elenco completo nell'ordine del player. Su schermi piccoli il pulsante mostra l'icona di un elenco. Seleziona un brano per riprodurlo o premi Esc per chiudere. La posizione evidenziata segue il player anche quando cambia il Mix.
+
+All'apertura vengono richiesti solo i titoli mancanti. Con una chiave browser valida si usa [videos.list](https://developers.google.com/youtube/data/reference/rest/v3/videos/list) con un massimo di 50 ID per chiamata. Senza chiave, il servizio locale dei titoli accetta gruppi di 20. I brani privi di titolo restano selezionabili tramite il numero. Se YouTube non fornisce un Mix, la Radio può proporre il brano originale e fino a 20 suggerimenti. Un Mix nativo arrivato in ritardo ha la precedenza finché non è stata avviata la scaletta dei suggerimenti.
+
 La Radio generata e l'integrazione con i suggerimenti reali vanno verificate nel browser: la lista fornita da YouTube può differire dalla pagina principale e può non essere disponibile su youtube-nocookie.com. La libreria API proviene da www.youtube.com (e può caricare script da s.ytimg.com); il dominio del player resta youtube-nocookie.com. Le scelte di privacy della sezione YouTube non equivalgono a quelle del relay IPTV.
 
 Sei test aggiuntivi verificano parametri Radio, conservazione playlist, URL non attendibili, fallback al video singolo e avanzamento condizionato alla disponibilità della traccia successiva.
 
 ### Ricerca di canzoni
 
-Premi **Cerca** per ottenere fino a 20 video. Durante la digitazione non viene inviata alcuna ricerca. La riproduzione, la Radio e i link incollati funzionano come prima. Le miniature sono caricate da `i.ytimg.com`.
+Premi **Cerca** per ottenere fino a 50 video distinti con una singola richiesta di ricerca. La Data API riceve `maxResults=50`. La modalità server con YouTube.js usa i video della prima pagina, che può contenerne meno. Baronize evita di richiedere altre pagine per riempire l'elenco. Durante la digitazione non viene inviata alcuna ricerca. La riproduzione, la Radio e i link incollati funzionano come prima. Le miniature sono caricate da `i.ytimg.com`.
+
+#### Cache sul dispositivo
+
+Le ricerche riuscite, compresi testo e risultati, sono conservate per **30 giorni** dalla prima risposta. La scadenza rimane invariata quando si riutilizza una ricerca. L'app controlla le scadenze all'avvio e a ogni accesso alla cache, eliminando le voci scadute. Il filtro **Ultimo mese** si riferisce ai 30 giorni precedenti la ricerca originale. Una nuova ricerca dopo la scadenza aggiorna i risultati.
+
+Le pagine web, TV e Tizen dello stesso sito e profilo browser condividono la cache locale `baronize:search:v2`. La chiave di ogni voce distingue il metodo di ricerca e i filtri, ignora maiuscole e spazi superflui e non include la chiave API. La versione TV conserva separatamente le ultime 20 ricerche riuscite per i suggerimenti.
+
+La cache contiene fino a 100 ricerche. Se lo spazio scarseggia le più vecchie possono essere eliminate prima. Con `localStorage` indisponibile resta la cache in memoria della pagina. Su un dispositivo condiviso chi utilizza lo stesso profilo ha accesso ai dati locali. Per rimuoverli è possibile cancellare i dati del sito nel browser.
 
 #### Ricerca diretta dal browser
 
@@ -109,9 +121,9 @@ Per usare la connessione del visitatore su desktop, mobile, `/legacy` e `/tizen-
 1. Abilita **YouTube Data API v3** nel progetto Google Cloud e crea una chiave API standard dedicata. La chiave sarà visibile nel browser. Evita di riutilizzare chiavi private o senza restrizioni.
 2. Nelle [restrizioni della chiave](https://docs.cloud.google.com/docs/authentication/api-keys) seleziona **Siti web** e aggiungi `https://baronize.pages.dev` e `https://baronize.pages.dev/*`. Autorizza solo i domini effettivamente utilizzati. Limita la chiave alla sola **YouTube Data API v3**.
 3. Imposta `YOUTUBE_BROWSER_API_KEY` nell'ambiente di esecuzione del Worker Cloudflare che serve il sito, oppure in `.env` per Compose. Non salvare il valore nel repository. Pubblica la nuova build o ricrea l'app locale con la configurazione aggiornata.
-4. Ricarica la pagina. L'avviso sotto il campo indica che la ricerca è diretta. Nel pannello Rete del browser verifica che **Cerca** invii una GET a `https://youtube.googleapis.com/youtube/v3/search` senza POST a `/api/youtube/search`. Radio, titoli e video recenti usano ancora i propri servizi.
+4. Ricarica la pagina. L'avviso sotto il campo indica che la ricerca è diretta. Nel pannello Rete del browser usa una ricerca nuova e verifica che **Cerca** invii una GET a `https://youtube.googleapis.com/youtube/v3/search` senza POST a `/api/youtube/search`. Radio, titoli e video recenti usano ancora i propri servizi.
 
-Google riceve il testo cercato, l'IP di uscita del browser e l'origine del sito. La richiesta usa l'header `X-Goog-Api-Key` e omette i cookie. I dispositivi che eliminano il referrer possono ricevere un rifiuto. Il browser conserva in memoria fino a 100 ricerche per 10 minuti. Come prima, la versione TV salva anche le ultime 20 ricerche riuscite in `localStorage` per i suggerimenti.
+Google riceve il testo cercato, l'IP di uscita del browser e l'origine del sito. La richiesta usa l'header `X-Goog-Api-Key` e omette i cookie. I dispositivi che eliminano il referrer possono ricevere un rifiuto. Una ricerca in cache evita la chiamata alla Data API. Il browser può comunque richiedere le miniature a `i.ytimg.com`.
 
 La [quota Google predefinita](https://developers.google.com/youtube/data/determine_quota_cost) è di 100 chiamate `search.list` al giorno per progetto, condivise tra i visitatori. Verifica la quota effettiva nella console Google Cloud. Con la modalità diretta attiva, errori di rete, chiave non valida e quota esaurita non causano un secondo invio al server. Rimane possibile usare un link YouTube.
 
@@ -119,7 +131,7 @@ La [quota Google predefinita](https://developers.google.com/youtube/data/determi
 
 Con `YOUTUBE_BROWSER_API_KEY` assente o vuota rimane attivo il POST pubblico a `/api/youtube/search`. YouTube.js effettua la ricerca dalla connessione del server senza richiedere credenziali Google. La vecchia variabile `YOUTUBE_API_KEY` viene ignorata. Una chiave browser non vuota con formato errato blocca la ricerca e mostra un errore di configurazione.
 
-Il limite `YOUTUBE_SEARCH_DAILY_LIMIT` vale solo sul server e ha un valore predefinito di 1000 nuove ricerche ogni 24 ore. Ogni istanza accetta al massimo 6 nuove ricerche al minuto e 2 contemporanee. Le richieste identiche condividono la chiamata e la cache in RAM di 100 voci per 10 minuti. I limiti sono condivisi tra i visitatori della stessa istanza e si azzerano al riavvio.
+Il limite `YOUTUBE_SEARCH_DAILY_LIMIT` vale solo sul server e ha un valore predefinito di 1000 nuove ricerche ogni 24 ore. Ogni istanza accetta al massimo 6 nuove ricerche al minuto e 2 contemporanee. Le richieste identiche condividono la chiamata e la cache in RAM di 100 voci per 30 giorni. La risposta include `expiresAt` in millisecondi Unix per mantenere la stessa scadenza sul dispositivo. I limiti sono condivisi tra i visitatori della stessa istanza e si azzerano al riavvio.
 
 #### Filtri avanzati
 
